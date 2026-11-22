@@ -172,30 +172,78 @@ Event1=0.5, 0.1, Spike
     engine.dispose();
   });
 
-  it('opens and serves ADInstruments .adicht files', async () => {
-    const headerBuf = new ArrayBuffer(512 + 1000 * 2);
-    const u16 = new Uint16Array(headerBuf);
-    const magic = 'ADInstruments Compound File';
-    for (let i = 0; i < magic.length; i++) u16[i] = magic.charCodeAt(i);
+  it('opens and serves real ADInstruments .adicht files with all channels and annotations', async () => {
+    const adichtPath = path.join(TEST_DATA_DIR, 'other_formats/20201007a_CUT.adicht');
+    if (!fs.existsSync(adichtPath)) return;
 
-    const dv = new DataView(headerBuf);
-    dv.setInt32(0x80, 29, true);
-    dv.setInt32(0x84, 512, true);
-    dv.setInt32(0x98, 12, true);
-
-    const file = new File([headerBuf], 'ecg_pulse.adicht');
+    const blob = await fs.openAsBlob(adichtPath);
+    const file = Object.assign(blob, { name: '20201007a_CUT.adicht' }) as unknown as File;
     const engine = new UniversalEngine(file, wasm);
     const header = await engine.open();
 
-    expect(header.signals.length).toBeGreaterThanOrEqual(1);
+    expect(header.signals.length).toBe(6);
+    expect(header.signals[0].label).toBe('FCR');
+    expect(header.signals[1].label).toBe('CA3D-R');
+
+    const scanRes = await engine.scan();
+    expect(scanRes.annotations.length).toBe(388);
+    expect(scanRes.annotations[0].text).toBe('Proictal_STOP');
 
     const view = await engine.getView({
       t0: 0,
-      t1: 0.2,
-      widthPx: 200,
-      channels: [{ a: 0 }],
+      t1: 2.0,
+      widthPx: 800,
+      channels: [{ a: 0 }, { a: 1 }, { a: 0, b: 1 }],
     });
-    expect(view.channels.length).toBe(1);
+    expect(view.channels.length).toBe(3);
+    expect(view.channels[0].values.length).toBeGreaterThan(0);
+    engine.dispose();
+  });
+
+  it('loads companion Persyst .lay comments alongside stitched Neuralynx .ncs files', async () => {
+    function makeNcs(fileName: string, label: string, startUs: bigint) {
+      let headerStr = [
+        '######## Neuralynx Data File Header',
+        `-SamplingFrequency 2000`,
+        `-ADBitVolts 0.000001`,
+        `-AcqEntName ${label}`,
+        '-RecordSize 1044',
+        '###################################',
+      ].join('\r\n') + '\r\n';
+      while (headerStr.length < 16384) headerStr += ' ';
+
+      const numRecs = 4;
+      const buf = new ArrayBuffer(16384 + numRecs * 1044);
+      const u8 = new Uint8Array(buf);
+      for (let i = 0; i < 16384; i++) u8[i] = headerStr.charCodeAt(i);
+      const dv = new DataView(buf);
+      for (let r = 0; r < numRecs; r++) {
+        const base = 16384 + r * 1044;
+        dv.setBigUint64(base, startUs + BigInt(r * 256000), true);
+        dv.setUint32(base + 12, 2000, true);
+        dv.setUint32(base + 16, 512, true);
+        for (let s = 0; s < 512; s++) dv.setInt16(base + 20 + s * 2, 42, true);
+      }
+      return new File([buf], fileName);
+    }
+
+    const t0 = 1_700_000_000_000_000n;
+    const f1 = makeNcs('35.1 CA3D.ncs', '35.1 CA3D', t0);
+    const f2 = makeNcs('35.1 CA3D_0001.ncs', '35.1 CA3D', t0 + 1_024_000n);
+    const lay = new File(
+      ['[FileInfo]\nFileType=Neuralynx\n[Comments]\n0.5,0.0,0,65536,Seizure onset\n'],
+      '35.1 CA3D.lay'
+    );
+
+    const engine = new UniversalEngine([f2, lay, f1], wasm);
+    const header = await engine.open();
+    expect(header.signals.length).toBe(1);
+    expect(header.signals[0].label).toBe('35.1 CA3D');
+    expect(header.duration_seconds).toBeCloseTo(2.048, 2);
+
+    const scanRes = await engine.scan();
+    expect(scanRes.annotations.length).toBe(1);
+    expect(scanRes.annotations[0].text).toBe('Seizure onset');
     engine.dispose();
   });
 });

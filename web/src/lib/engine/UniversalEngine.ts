@@ -15,11 +15,14 @@ import type {
 import { EdfEngine } from './EdfEngine.js';
 import {
   buildNcsHeaderInfo,
-  parseNcsHeader,
+  parseNcsSegment,
   readNcsChannelSlice,
+  stitchNcsChannels,
   type NcsChannelMeta,
+  type NcsSegmentMeta,
 } from './readers/NcsReader.js';
 import {
+  parsePersystAnnotations,
   parsePersystLay,
   readPersystChannelSlice,
   type PersystParsedInfo,
@@ -46,6 +49,7 @@ export class UniversalEngine {
   // Sub-engines / states
   private edfEngine: EdfEngine | null = null;
   private ncsChannels: NcsChannelMeta[] = [];
+  private ncsAnnotations: Annotation[] = [];
   private persystInfo: PersystParsedInfo | null = null;
   private persystDatFile: File | null = null;
   private adichtInfo: AdichtParsedInfo | null = null;
@@ -74,13 +78,35 @@ export class UniversalEngine {
     if (hasNcs) {
       this.format = 'ncs';
       const ncsFiles = this.files.filter((f) => f.name.toLowerCase().endsWith('.ncs'));
-      this.ncsChannels = [];
-      for (let i = 0; i < ncsFiles.length; i++) {
-        const meta = await parseNcsHeader(ncsFiles[i], ncsFiles[i].name, i);
-        this.ncsChannels.push(meta);
+      const segments: NcsSegmentMeta[] = [];
+      for (const f of ncsFiles) {
+        segments.push(await parseNcsSegment(f, f.name));
       }
-      const displayName = ncsFiles.length === 1 ? ncsFiles[0].name : `${ncsFiles[0].name} + ${ncsFiles.length - 1} channels`;
+      this.ncsChannels = stitchNcsChannels(segments);
+
+      // Parse optional companion Persyst .lay comment files dropped alongside .ncs files
+      const companionLays = this.files.filter((f) => f.name.toLowerCase().endsWith('.lay'));
+      this.ncsAnnotations = [];
+      for (const lay of companionLays) {
+        const annots = await parsePersystAnnotations(lay);
+        this.ncsAnnotations.push(...annots);
+      }
+      this.ncsAnnotations.sort((a, b) => a.onset - b.onset);
+
+      const totalSegs = segments.length;
+      const chCount = this.ncsChannels.length;
+      const displayName =
+        chCount === 1
+          ? totalSegs > 1
+            ? `${this.ncsChannels[0].label} (${totalSegs} stitched segments)`
+            : ncsFiles[0].name
+          : totalSegs > chCount
+            ? `${this.ncsChannels[0].label} + ${chCount - 1} channels (${totalSegs} files stitched)`
+            : `${this.ncsChannels[0].label} + ${chCount - 1} channels`;
       this.header = buildNcsHeaderInfo(this.ncsChannels, displayName);
+      if (this.ncsAnnotations.length > 0) {
+        this.header.is_edfplus = true;
+      }
       return this.header;
     }
 
@@ -208,23 +234,17 @@ export class UniversalEngine {
       return this.edfEngine.scan(onProgress, signal, onAnnotations);
     }
 
-    // Persyst events parsed during open()
-    if (this.format === 'persyst' && this.persystInfo) {
-      onProgress?.({
-        bytesDone: 100,
-        bytesTotal: 100,
-        annotationsSoFar: this.persystInfo.annotations.length,
-      });
-      onAnnotations?.(this.persystInfo.annotations);
-      return { annotations: this.persystInfo.annotations };
-    }
-
+    // Pre-parsed annotations (Persyst, ADInstruments LabChart, or Neuralynx companion .lay)
+    const preParsed = this.getAnnotations();
     onProgress?.({
       bytesDone: 100,
       bytesTotal: 100,
-      annotationsSoFar: 0,
+      annotationsSoFar: preParsed.length,
     });
-    return { annotations: [] };
+    if (preParsed.length > 0) {
+      onAnnotations?.(preParsed);
+    }
+    return { annotations: preParsed };
   }
 
   getAnnotations(): Annotation[] {
@@ -233,6 +253,12 @@ export class UniversalEngine {
     }
     if (this.format === 'persyst' && this.persystInfo) {
       return this.persystInfo.annotations;
+    }
+    if (this.format === 'adicht' && this.adichtInfo) {
+      return this.adichtInfo.annotations;
+    }
+    if (this.format === 'ncs') {
+      return this.ncsAnnotations;
     }
     return [];
   }

@@ -1,18 +1,36 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { parseNcsHeader, buildNcsHeaderInfo, readNcsChannelSlice } from './NcsReader.js';
-import { parsePersystLay, readPersystChannelSlice } from './PersystLayReader.js';
+import {
+  parseNcsHeader,
+  parseNcsSegment,
+  stitchNcsChannels,
+  buildNcsHeaderInfo,
+  readNcsChannelSlice,
+} from './NcsReader.js';
+import { parsePersystLay, parsePersystAnnotations, readPersystChannelSlice } from './PersystLayReader.js';
 import { isAdichtFile, parseAdicht, readAdichtChannelSlice } from './AdichtReader.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '../../../../../');
+const REAL_ADICHT_PATH = path.resolve(REPO_ROOT, 'test_data/other_formats/20201007a_CUT.adicht');
 
 describe('Neuralynx / Persyst *.ncs Reader', () => {
   function createSyntheticNcsFile(
     channelName: string,
     samplingRate: number,
     adBitVolts: number,
-    numRecords: number
+    numRecords: number,
+    options?: { fileName?: string; startTimestampUs?: bigint; constantValue?: number }
   ): File {
+    const fileName = options?.fileName ?? `${channelName}.ncs`;
+    const startTs = options?.startTimestampUs ?? 0n;
     const headerLines = [
       '######## Neuralynx Data File Header',
-      `## File Name: ${channelName}.ncs`,
+      `## File Name: ${fileName}`,
+      '-TimeCreated 2023/12/05 12:20:03',
       `-SamplingFrequency ${samplingRate}`,
       `-ADBitVolts ${adBitVolts.toFixed(15)}`,
       `-AcqEntName ${channelName}`,
@@ -28,31 +46,30 @@ describe('Neuralynx / Persyst *.ncs Reader', () => {
     const buffer = new ArrayBuffer(totalBytes);
     const u8 = new Uint8Array(buffer);
 
-    // Write ASCII header
     for (let i = 0; i < 16384; i++) {
       u8[i] = headerStr.charCodeAt(i);
     }
 
-    // Write binary records
     const dv = new DataView(buffer);
+    const recDurationUs = BigInt(Math.round((512 / samplingRate) * 1e6));
     for (let r = 0; r < numRecords; r++) {
       const recBase = 16384 + r * 1044;
-      const timestampUs = BigInt(r) * BigInt(Math.round((512 / samplingRate) * 1e6));
+      const timestampUs = startTs + BigInt(r) * recDurationUs;
       dv.setBigUint64(recBase, timestampUs, true);
-      dv.setUint32(recBase + 8, 1, true); // channel number
+      dv.setUint32(recBase + 8, 1, true);
       dv.setUint32(recBase + 12, samplingRate, true);
-      dv.setUint32(recBase + 16, 512, true); // valid samples
+      dv.setUint32(recBase + 16, 512, true);
 
-      // Samples start at recBase + 20
       for (let s = 0; s < 512; s++) {
-        // Sine wave sample
-        const val = Math.round(1000 * Math.sin((2 * Math.PI * (r * 512 + s)) / 50));
-        dv.getInt16(recBase + 20 + s * 2, true);
+        const val =
+          options?.constantValue !== undefined
+            ? options.constantValue
+            : Math.round(1000 * Math.sin((2 * Math.PI * (r * 512 + s)) / 50));
         dv.setInt16(recBase + 20 + s * 2, val, true);
       }
     }
 
-    return new File([buffer], `${channelName}.ncs`);
+    return new File([buffer], fileName);
   }
 
   it('parses NCS header, sampling rate, ADBitVolts and calculates calibrated duration', async () => {
@@ -80,6 +97,56 @@ describe('Neuralynx / Persyst *.ncs Reader', () => {
     expect(samples.length).toBe(Math.ceil(0.5 * 2000) - Math.floor(0.1 * 2000));
     expect(samples[0]).toBeDefined();
     expect(typeof samples[0]).toBe('number');
+  });
+
+  it('stitches sequential 4-hour split NCS segments chronologically into continuous channels', async () => {
+    const fs = 2000;
+    const recsPerSeg = 4; // 4 * 512 = 2048 samples = 1.024 s per segment
+    const segDurUs = BigInt(Math.round(((recsPerSeg * 512) / fs) * 1e6));
+    const t0Us = 1_700_000_000_000_000n;
+
+    // 2 channels, each split into 3 segments (loaded intentionally out of order)
+    const files = [
+      createSyntheticNcsFile('35.1 CA3D', fs, 1e-6, recsPerSeg, {
+        fileName: '35.1 CA3D_0002.ncs',
+        startTimestampUs: t0Us + segDurUs * 2n,
+        constantValue: 300,
+      }),
+      createSyntheticNcsFile('35.1 CA3D', fs, 1e-6, recsPerSeg, {
+        fileName: '35.1 CA3D.ncs',
+        startTimestampUs: t0Us,
+        constantValue: 100,
+      }),
+      createSyntheticNcsFile('35.1 CA3D', fs, 1e-6, recsPerSeg, {
+        fileName: '35.1 CA3D_0001.ncs',
+        startTimestampUs: t0Us + segDurUs,
+        constantValue: 200,
+      }),
+      createSyntheticNcsFile('35.7 CA3D', fs, 1e-6, recsPerSeg, {
+        fileName: '35.7 CA3D.ncs',
+        startTimestampUs: t0Us,
+        constantValue: -50,
+      }),
+    ];
+
+    const segs = await Promise.all(files.map((f) => parseNcsSegment(f, f.name)));
+    const stitched = stitchNcsChannels(segs);
+
+    // 3 segments of 35.1 CA3D stitched into 1 continuous channel + 1 separate channel for 35.7 CA3D
+    expect(stitched.length).toBe(2);
+    const ch351 = stitched.find((c) => c.label === '35.1 CA3D')!;
+    const ch357 = stitched.find((c) => c.label === '35.7 CA3D')!;
+    expect(ch351).toBeDefined();
+    expect(ch357).toBeDefined();
+    expect(ch351.segments.length).toBe(3);
+    expect(ch351.durationSeconds).toBeCloseTo(3 * 1.024, 3);
+
+    // Read across all 3 segments continuously [0.5s, 2.5s]
+    const slice = await readNcsChannelSlice(ch351, 0.5, 2.5);
+    expect(slice.length).toBe(4000);
+    expect(slice[0]).toBeCloseTo(100, 1);       // inside seg 0 (t=0.5s)
+    expect(slice[1500]).toBeCloseTo(200, 1);    // inside seg 1 (t=1.25s)
+    expect(slice[3500]).toBeCloseTo(300, 1);    // inside seg 2 (t=2.25s)
   });
 });
 
@@ -148,29 +215,66 @@ Event2=5.0, 1.2, Ripple, Cz
 });
 
 describe('ADInstruments LabChart .adicht Reader', () => {
-  it('detects ADInstruments magic signature and parses compound file header', async () => {
-    const headerBuf = new ArrayBuffer(512 + 2000 * 4); // 2 channels * int16
-    const u16 = new Uint16Array(headerBuf);
-    const magic = 'ADInstruments Compound File';
-    for (let i = 0; i < magic.length; i++) {
-      u16[i] = magic.charCodeAt(i);
-    }
+  it('parses Persyst [Comments] format accompanying Neuralynx files', async () => {
+    const layText = `[FileInfo]
+File=35.1 CA3D.ncs
+FileType=Neuralynx
+MainsFrequency=50
 
-    const dv = new DataView(headerBuf);
-    dv.setInt32(0x80, 29, true); // Version 29
-    dv.setInt32(0x84, 512, true); // Header size
-    dv.setInt32(0x98, 12, true); // clusterSizeLog2 = 12 (4096 bytes)
-
-    const file = new File([headerBuf], 'recording.adicht');
-    const isAdi = await isAdichtFile(file);
-    expect(isAdi).toBe(true);
-
-    const info = await parseAdicht(file, file.name);
-    expect(info.version).toBe(29);
-    expect(info.clusterSize).toBe(4096);
-    expect(info.channels.length).toBeGreaterThanOrEqual(1);
-
-    const slice = await readAdichtChannelSlice(file, info, 0, 0, 0.5);
-    expect(slice).toBeDefined();
+[Comments]
+1229.038611,0.000000,0,65536,Spike train start (35.1)
+2851.402236,0.000000,0,65536,Tonic Clonic Seizure start (onset in DGV) st.4 (35.7)
+`;
+    const annots = await parsePersystAnnotations(new File([layText], '35.1 CA3D.lay'));
+    expect(annots.length).toBe(2);
+    expect(annots[0].onset).toBeCloseTo(1229.038611, 4);
+    expect(annots[0].text).toBe('Spike train start (35.1)');
+    expect(annots[1].onset).toBeCloseTo(2851.402236, 4);
   });
+
+  it.skipIf(!fs.existsSync(REAL_ADICHT_PATH))(
+    'parses real LabChart 20201007a_CUT.adicht with all 6 channels, waveforms, and 388 comments',
+    async () => {
+      const blob = await fs.openAsBlob(REAL_ADICHT_PATH);
+      expect(await isAdichtFile(blob)).toBe(true);
+
+      const info = await parseAdicht(blob, '20201007a_CUT.adicht');
+      expect(info.version).toBe(29);
+      expect(info.clusterSize).toBe(16384);
+      expect(info.channels.length).toBe(6);
+      expect(info.channels.map((c) => c.label)).toEqual([
+        'FCR',
+        'CA3D-R',
+        'CA3V-R',
+        'FCL',
+        'DGD-L',
+        'DGV-L',
+      ]);
+      expect(info.channels[0].samplingRate).toBe(4000);
+      expect(info.channels[0].displayUnit).toBe('µV');
+      expect(info.durationSeconds).toBeCloseTo(3598.5, 1);
+
+      // Verify embedded LabChart annotations
+      expect(info.annotations.length).toBe(388);
+      expect(info.annotations[0].text).toBe('Proictal_STOP');
+      expect(info.annotations[0].onset).toBeCloseTo(59.5, 2);
+      const seizureStart = info.annotations.find((a) => a.text.includes('Tonic-clonic seizure start'));
+      expect(seizureStart).toBeDefined();
+      expect(seizureStart!.onset).toBeCloseTo(100.22, 2);
+
+      // Decode across block 0 (2000 samples = 0.5s) into block 1 (t=0..1.5s)
+      const ch0 = await readAdichtChannelSlice(blob, info, 0, 0, 1.5);
+      expect(ch0.length).toBe(6000);
+      // Sample 0 is raw -668 * 0.3125 µV = -208.75 µV
+      expect(ch0[0]).toBeCloseTo(-668 * 0.3125, 2);
+      // Ensure smooth physiological signal (no artificial ±32768 spikes)
+      let maxAbs = 0;
+      for (let i = 0; i < ch0.length; i++) {
+        const a = Math.abs(ch0[i]);
+        if (a > maxAbs) maxAbs = a;
+      }
+      expect(maxAbs).toBeGreaterThan(10);
+      expect(maxAbs).toBeLessThan(5000);
+    }
+  );
 });

@@ -20,6 +20,74 @@ export interface PersystParsedInfo {
 }
 
 /**
+ * Parses `[Comments]` and `[Events]` annotations from a Persyst `.lay` file
+ * (including companion `.lay` files accompanying Neuralynx `.ncs` sessions).
+ */
+export async function parsePersystAnnotations(layFile: BlobLike): Promise<Annotation[]> {
+  const buf = await layFile.slice(0, layFile.size).arrayBuffer();
+  const text = new TextDecoder('utf-8').decode(buf);
+  const lines = text.split(/\r?\n/);
+
+  let currentSection = '';
+  const annotations: Annotation[] = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(';') || line.startsWith('#')) continue;
+
+    if (line.startsWith('[') && line.endsWith(']')) {
+      currentSection = line.slice(1, -1).trim().toLowerCase();
+      continue;
+    }
+
+    if (currentSection === 'comments') {
+      // Format: onset,duration,flag,color,text (e.g. "1229.038611,0.000000,0,65536,Spike train start (35.1)")
+      const parts = line.split(',');
+      if (parts.length >= 2) {
+        const onset = parseFloat(parts[0].trim());
+        if (!isNaN(onset)) {
+          const durVal = parseFloat(parts[1].trim());
+          const duration = !isNaN(durVal) && durVal > 0 ? durVal : null;
+          const labelText =
+            parts.length >= 5
+              ? parts.slice(4).join(',').trim()
+              : parts.slice(parts.length >= 3 ? 2 : 1).join(',').trim();
+          if (labelText) {
+            annotations.push({ onset, duration, text: labelText });
+          }
+        }
+      }
+    } else if (currentSection === 'events') {
+      const eqIdx = line.indexOf('=');
+      const key = eqIdx !== -1 ? line.slice(0, eqIdx).trim() : '';
+      const val = eqIdx !== -1 ? line.slice(eqIdx + 1).trim() : line;
+      const parts = val.split(',').map((p) => p.trim());
+      if (parts.length >= 1) {
+        const onset = parseFloat(parts[0]);
+        if (!isNaN(onset)) {
+          const durNum = parts.length >= 2 ? parseFloat(parts[1]) : NaN;
+          const duration = !isNaN(durNum) ? durNum : 0;
+          const eventText =
+            parts.length >= 3
+              ? parts[2]
+              : parts.length === 2 && isNaN(durNum)
+                ? parts[1]
+                : key;
+          annotations.push({
+            onset,
+            duration,
+            text: eventText || 'Event',
+          });
+        }
+      }
+    }
+  }
+
+  annotations.sort((a, b) => a.onset - b.onset);
+  return annotations;
+}
+
+/**
  * Parses a Persyst .lay header text file and pairs it with the binary .dat file.
  */
 export async function parsePersystLay(
@@ -113,25 +181,8 @@ export async function parsePersystLay(
     durationSeconds = totalFrames / samplingRate;
   }
 
-  // Parse annotations / events from [Events] section
-  const eventsSec = sections['Events'] || sections['events'] || {};
-  const annotations: Annotation[] = [];
-
-  for (const [key, val] of Object.entries(eventsSec)) {
-    const parts = val.split(',').map((p) => p.trim());
-    if (parts.length >= 1) {
-      const onset = parseFloat(parts[0]);
-      if (!isNaN(onset)) {
-        const duration = parts.length >= 2 ? parseFloat(parts[1]) || 0 : 0;
-        const text = parts.length >= 3 ? parts[2] : (parts.length === 2 && isNaN(parseFloat(parts[1])) ? parts[1] : key);
-        annotations.push({
-          onset,
-          duration,
-          text: text || 'Event',
-        });
-      }
-    }
-  }
+  // Parse annotations / events from [Events] and [Comments] sections
+  const annotations = await parsePersystAnnotations(layFile);
 
   // Patient / Recording Info
   const patientSec = sections['Patient'] || sections['patient'] || {};
