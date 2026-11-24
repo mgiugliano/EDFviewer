@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { EdfClient } from './lib/engine/EdfClient.js';
+  import { parsePersystAnnotations } from './lib/engine/readers/PersystLayReader.js';
   import type {
     EdfHeaderInfo,
     EdfSignalInfo,
@@ -522,6 +523,10 @@
       editingAnnotation = null;
       showEditAnnotationModal = false;
 
+      // Start background scan / emit embedded annotations AFTER IDB annotations are loaded
+      // so fast pre-parsed annotations (.adicht, .ncs+.lay, .lay+.dat) are never overwritten.
+      edfClient.startScan();
+
       isLoading = false;
     } catch (err: any) {
       isLoading = false;
@@ -546,10 +551,11 @@
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const droppedFiles = Array.from(e.dataTransfer.files);
 
-      // Check for NCS files
+      // Check for NCS files (preserve any companion .lay comment files dropped together)
       const ncsFiles = droppedFiles.filter((f) => f.name.toLowerCase().endsWith('.ncs'));
       if (ncsFiles.length > 0) {
-        handleOpenFile(ncsFiles);
+        const companionLayFiles = droppedFiles.filter((f) => f.name.toLowerCase().endsWith('.lay'));
+        handleOpenFile([...ncsFiles, ...companionLayFiles]);
         return;
       }
 
@@ -557,6 +563,21 @@
       const layFile = droppedFiles.find((f) => f.name.toLowerCase().endsWith('.lay'));
       if (layFile) {
         const datFile = droppedFiles.find((f) => f.name.toLowerCase().endsWith('.dat'));
+        if (!datFile && header) {
+          // Companion .lay dropped onto an already-open recording (e.g. Neuralynx comments)
+          parsePersystAnnotations(layFile).then((annots) => {
+            if (annots.length > 0) {
+              const existingIds = new Set(annotations.map((a) => a.id));
+              const converted = convertEmbeddedAnnotations(annots, existingIds);
+              if (converted.length > 0) {
+                annotations = [...annotations, ...converted].sort((a, b) => a.onset - b.onset);
+              }
+            } else {
+              handleOpenFile([layFile]);
+            }
+          });
+          return;
+        }
         handleOpenFile(datFile ? [layFile, datFile] : [layFile]);
         return;
       }

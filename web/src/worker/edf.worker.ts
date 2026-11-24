@@ -121,7 +121,9 @@ function startBackgroundScan(file: File, cacheKey: string) {
 
       try {
         const overviewBytes = engine.exportOverview();
-        await putIdbOverview(cacheKey, overviewBytes);
+        if (overviewBytes.byteLength > 0) {
+          await putIdbOverview(cacheKey, overviewBytes);
+        }
       } catch {
         // Silently ignore cache store failure
       }
@@ -155,20 +157,20 @@ self.onmessage = async (e: MessageEvent<WorkerInMessage>) => {
 
         const cacheKey = `${currentFile.name}|${currentFile.size}|${currentFile.lastModified}|v1`;
 
-        // Check IndexedDB overview cache first
+        // Check IndexedDB overview cache first (only trust non-empty overview bytes)
         const cachedOverview = await getIdbOverview(cacheKey);
-        if (cachedOverview) {
+        if (cachedOverview && cachedOverview.byteLength > 0) {
           try {
             engine.importOverview(cachedOverview);
           } catch {
-            // Bad cached bytes: restart scan
-            startBackgroundScan(currentFile, cacheKey);
+            // Bad cached bytes will be regenerated when client triggers 'scan'
           }
-        } else {
-          // Auto-start background scan for overview & annotations
-          startBackgroundScan(currentFile, cacheKey);
         }
 
+        // Note: We do NOT auto-start background scan here before posting open_result.
+        // The main thread calls startScan() immediately after initializing its
+        // annotation store from IndexedDB, preventing a race where fast/pre-parsed
+        // annotations (.adicht, .lay, .ncs+.lay) arrive before IDB load and get wiped.
         const res: WorkerOutMessage = {
           id: msg.id,
           type: 'open_result',
@@ -285,8 +287,22 @@ self.onmessage = async (e: MessageEvent<WorkerInMessage>) => {
 
     case 'scan': {
       if (engine && currentFile) {
-        const cacheKey = `${currentFile.name}|${currentFile.size}|${currentFile.lastModified}|v1`;
-        startBackgroundScan(currentFile, cacheKey);
+        const hdr = engine.getHeader();
+        const hasEdfAnnotations = (hdr?.annotation_signals?.length ?? 0) > 0;
+        if (engine.isOverviewReady() && !hasEdfAnnotations) {
+          // Overview already restored from IndexedDB and no EDF+ TAL scan needed;
+          // still emit any pre-parsed annotations cleanly.
+          const allAnnots = engine.getAnnotations();
+          const doneMsg: WorkerOutMessage = {
+            type: 'annotations',
+            items: allAnnots,
+            done: true,
+          };
+          self.postMessage(doneMsg);
+        } else {
+          const cacheKey = `${currentFile.name}|${currentFile.size}|${currentFile.lastModified}|v1`;
+          startBackgroundScan(currentFile, cacheKey);
+        }
       }
       break;
     }
