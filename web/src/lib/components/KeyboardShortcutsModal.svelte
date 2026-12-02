@@ -1,10 +1,60 @@
 <script lang="ts">
+  import {
+    clearViewerCache,
+    getCacheStats,
+    type CacheStats,
+  } from '../storage/idbCache.js';
+
   interface Props {
     isOpen: boolean;
     onClose: () => void;
   }
 
   let { isOpen, onClose }: Props = $props();
+
+  let cacheStats = $state<CacheStats>({
+    overviewCount: 0,
+    overviewBytes: 0,
+    annotationCount: 0,
+  });
+  let cacheStatusMsg = $state<string | null>(null);
+  let isClearingCache = $state<boolean>(false);
+
+  async function refreshCacheStats() {
+    cacheStats = await getCacheStats();
+  }
+
+  $effect(() => {
+    if (isOpen) {
+      cacheStatusMsg = null;
+      refreshCacheStats();
+    }
+  });
+
+  function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  async function handleClearOverviewCache() {
+    isClearingCache = true;
+    await clearViewerCache({ includeAnnotations: false });
+    await refreshCacheStats();
+    cacheStatusMsg = 'Overview cache cleared.';
+    isClearingCache = false;
+  }
+
+  async function handleClearAllCache() {
+    if (!confirm('Clear all cached overviews and autosaved annotations from browser storage?')) {
+      return;
+    }
+    isClearingCache = true;
+    await clearViewerCache({ includeAnnotations: true });
+    await refreshCacheStats();
+    cacheStatusMsg = 'All local cache cleared.';
+    isClearingCache = false;
+  }
 
   const shortcuts = [
     { key: '← / →', desc: 'Page backward / forward by page duration' },
@@ -56,6 +106,39 @@
             <span class="format-tag">Persyst (.lay + .dat)</span>
             <span class="format-tag">Neuralynx / Persyst (*.ncs)</span>
             <span class="format-tag">ADInstruments LabChart (.adicht)</span>
+          </div>
+        </div>
+
+        <div class="cache-box">
+          <div class="cache-header">
+            <span class="cache-title">Local Browser Cache (IndexedDB)</span>
+            <span class="cache-stats">
+              Overviews: {cacheStats.overviewCount} ({formatBytes(cacheStats.overviewBytes)}) ·
+              Saved annotations: {cacheStats.annotationCount}
+            </span>
+          </div>
+          <div class="cache-note">
+            Files are keyed by content fingerprint (same-name files never collide). Overview cache is
+            automatically capped at 50 MB / 10 files (7-day TTL).
+          </div>
+          <div class="cache-actions">
+            <button
+              class="btn cache-btn"
+              onclick={handleClearOverviewCache}
+              disabled={isClearingCache}
+            >
+              Clear Overview Cache
+            </button>
+            <button
+              class="btn cache-btn danger"
+              onclick={handleClearAllCache}
+              disabled={isClearingCache}
+            >
+              Clear All Cache
+            </button>
+            {#if cacheStatusMsg}
+              <span class="cache-status">{cacheStatusMsg}</span>
+            {/if}
           </div>
         </div>
 
@@ -197,6 +280,79 @@
     border-radius: 4px;
     font-size: 11px;
     font-family: monospace;
+  }
+
+  .cache-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+  }
+
+  .cache-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  .cache-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .cache-stats {
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-family: monospace;
+  }
+
+  .cache-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.4;
+    margin-bottom: 8px;
+  }
+
+  .cache-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cache-btn {
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 500;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .cache-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  .cache-btn.danger {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.4);
+  }
+
+  .cache-btn.danger:hover:not(:disabled) {
+    background: rgba(248, 113, 113, 0.12);
+  }
+
+  .cache-status {
+    font-size: 11px;
+    color: #4ade80;
+    font-weight: 500;
   }
 
   .ack-box {

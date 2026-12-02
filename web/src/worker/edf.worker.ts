@@ -1,5 +1,10 @@
 import initWasm, * as wasmExports from '../wasm/pkg/edf_core.js';
 import { UniversalEngine } from '../lib/engine/UniversalEngine.js';
+import {
+  computeFilesFingerprint,
+  getOverviewCache,
+  putOverviewCache,
+} from '../lib/storage/idbCache.js';
 import type {
   Annotation,
   ScanProgress,
@@ -13,6 +18,7 @@ import type {
 let wasmInitialized = false;
 let engine: UniversalEngine | null = null;
 let currentFile: File | null = null;
+let currentCacheKey: string | null = null;
 let scanAbortController: AbortController | null = null;
 let latestViewRequestId = 0;
 
@@ -22,64 +28,6 @@ async function ensureWasm(): Promise<WasmModule> {
     wasmInitialized = true;
   }
   return wasmExports as unknown as WasmModule;
-}
-
-// ---------------------------------------------------------------------------
-// IndexedDB Overview Cache Helpers
-// ---------------------------------------------------------------------------
-
-function openIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open('edf-viewer', 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('overview')) {
-        db.createObjectStore('overview');
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function getIdbOverview(key: string): Promise<Uint8Array | null> {
-  if (typeof indexedDB === 'undefined') return null;
-  try {
-    const db = await openIdb();
-    return new Promise((resolve) => {
-      const tx = db.transaction('overview', 'readonly');
-      const store = tx.objectStore('overview');
-      const req = store.get(key);
-      req.onsuccess = () => {
-        if (req.result && req.result instanceof Uint8Array) {
-          resolve(req.result);
-        } else if (req.result && req.result.buffer instanceof ArrayBuffer) {
-          resolve(new Uint8Array(req.result.buffer));
-        } else {
-          resolve(null);
-        }
-      };
-      req.onerror = () => resolve(null);
-    });
-  } catch {
-    return null;
-  }
-}
-
-async function putIdbOverview(key: string, data: Uint8Array): Promise<void> {
-  if (typeof indexedDB === 'undefined') return;
-  try {
-    const db = await openIdb();
-    return new Promise((resolve) => {
-      const tx = db.transaction('overview', 'readwrite');
-      const store = tx.objectStore('overview');
-      store.put(data, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // Ignore IDB write failures
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -122,7 +70,7 @@ function startBackgroundScan(file: File, cacheKey: string) {
       try {
         const overviewBytes = engine.exportOverview();
         if (overviewBytes.byteLength > 0) {
-          await putIdbOverview(cacheKey, overviewBytes);
+          await putOverviewCache(cacheKey, overviewBytes);
         }
       } catch {
         // Silently ignore cache store failure
@@ -155,10 +103,11 @@ self.onmessage = async (e: MessageEvent<WorkerInMessage>) => {
         engine = new UniversalEngine(files, wasm);
         const header = await engine.open();
 
-        const cacheKey = `${currentFile.name}|${currentFile.size}|${currentFile.lastModified}|v1`;
+        const cacheKey = await computeFilesFingerprint(files);
+        currentCacheKey = cacheKey;
 
-        // Check IndexedDB overview cache first (only trust non-empty overview bytes)
-        const cachedOverview = await getIdbOverview(cacheKey);
+        // Check IndexedDB overview cache first (bounded LRU + TTL + content fingerprint)
+        const cachedOverview = await getOverviewCache(cacheKey);
         if (cachedOverview && cachedOverview.byteLength > 0) {
           try {
             engine.importOverview(cachedOverview);
@@ -300,7 +249,9 @@ self.onmessage = async (e: MessageEvent<WorkerInMessage>) => {
           };
           self.postMessage(doneMsg);
         } else {
-          const cacheKey = `${currentFile.name}|${currentFile.size}|${currentFile.lastModified}|v1`;
+          const cacheKey =
+            currentCacheKey ??
+            `${currentFile.name}|${currentFile.size}|${currentFile.lastModified}|v1`;
           startBackgroundScan(currentFile, cacheKey);
         }
       }
@@ -321,6 +272,7 @@ self.onmessage = async (e: MessageEvent<WorkerInMessage>) => {
         engine = null;
       }
       currentFile = null;
+      currentCacheKey = null;
       const res: WorkerOutMessage = {
         id: msg.id,
         type: 'close_result',

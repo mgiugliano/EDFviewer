@@ -54,7 +54,7 @@
     findNextAnnotationTime,
     findPrevAnnotationTime,
     loadAnnotationsFromIdb,
-    makeAnnotationStorageKey,
+    makeContentAnnotationKey,
     clearAnnotationsFromIdb,
     importAnnotationsCsv,
     type AnnotationPreset,
@@ -69,6 +69,7 @@
     type HfoSummaryReport,
   } from './lib/hfo/hfoParser.js';
   import HfoSummaryModal from './lib/hfo/HfoSummaryModal.svelte';
+  import { pruneViewerCache } from './lib/storage/idbCache.js';
 
   // Application State using Svelte 5 Runes
   let edfClient: EdfClient | null = null;
@@ -234,6 +235,9 @@
     });
 
     window.addEventListener('keydown', handleGlobalKeydown);
+
+    // Background LRU + TTL cleanup of IndexedDB cache on startup
+    pruneViewerCache().catch(() => {});
   });
 
   onDestroy(() => {
@@ -490,8 +494,8 @@
         montage = createDefaultMontage(info);
       }
 
-      // Load saved annotations for this file from IndexedDB
-      currentStorageKey = makeAnnotationStorageKey(mainFile);
+      // Load saved annotations for this file (content-fingerprinted key prevents same-name collisions)
+      currentStorageKey = await makeContentAnnotationKey(files);
       const savedAnns = await loadAnnotationsFromIdb(currentStorageKey);
       annotations = savedAnns ? savedAnns : [];
       annotationSets = [];

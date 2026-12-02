@@ -1,50 +1,22 @@
 import type { ViewerAnnotation } from './types.js';
-
-const DB_NAME = 'edf-viewer';
-const DB_VERSION = 2;
-const STORE_NAME = 'annotations';
+import {
+  ANNOTATIONS_MAX_ENTRIES,
+  ANNOTATIONS_STORE,
+  ANNOTATIONS_TTL_MS,
+  computeFilesFingerprint,
+  getIndexedDBFactory,
+  openViewerDb,
+  pruneStore,
+  type AnnotationCacheRecord,
+  type NamedBlob,
+} from '../storage/idbCache.js';
 
 // Fallback in-memory cache for SSR / Node tests where IndexedDB is absent
 const memoryFallback = new Map<string, ViewerAnnotation[]>();
 
-function getIndexedDB(): IDBFactory | null {
-  if (typeof window !== 'undefined' && window.indexedDB) {
-    return window.indexedDB;
-  }
-  if (typeof globalThis !== 'undefined' && (globalThis as any).indexedDB) {
-    return (globalThis as any).indexedDB;
-  }
-  return null;
-}
-
-function openDb(): Promise<IDBDatabase> {
-  const idb = getIndexedDB();
-  if (!idb) {
-    return Promise.reject(new Error('IndexedDB not supported in current environment'));
-  }
-
-  return new Promise((resolve, reject) => {
-    const request = idb.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = (event) => {
-      const db = (event.target as IDBOpenDBRequest).result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
-    };
-
-    request.onsuccess = () => {
-      resolve(request.result);
-    };
-
-    request.onerror = () => {
-      reject(request.error);
-    };
-  });
-}
-
 /**
- * Generates the standardized storage key: `${fileName}|${fileSize}|${fileMtime}`
+ * Generates the legacy metadata storage key: `${fileName}|${fileSize}|${fileMtime}`
+ * (kept for backward compatibility and unit tests).
  */
 export function makeAnnotationStorageKey(file: {
   name: string;
@@ -57,29 +29,50 @@ export function makeAnnotationStorageKey(file: {
 }
 
 /**
- * Saves annotations for a specific file key to IndexedDB.
+ * Generates a collision-resistant content-fingerprint storage key for one or more files.
+ */
+export async function makeContentAnnotationKey(
+  fileOrFiles: NamedBlob | NamedBlob[]
+): Promise<string> {
+  return computeFilesFingerprint(fileOrFiles);
+}
+
+/**
+ * Saves annotations for a specific file key to IndexedDB (with LRU + TTL metadata).
  */
 export async function saveAnnotationsToIdb(
   key: string,
   annotations: ViewerAnnotation[]
 ): Promise<void> {
-  if (!getIndexedDB()) {
+  if (!getIndexedDBFactory()) {
     memoryFallback.set(key, JSON.parse(JSON.stringify(annotations)));
     return;
   }
 
   try {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
+    const db = await openViewerDb();
+    const now = Date.now();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ANNOTATIONS_STORE, 'readwrite');
+      const store = tx.objectStore(ANNOTATIONS_STORE);
       // Clone plain objects without Svelte proxies
-      const plain = JSON.parse(JSON.stringify(annotations));
-      const req = store.put(plain, key);
+      const plain = JSON.parse(JSON.stringify(annotations)) as ViewerAnnotation[];
+      const record: AnnotationCacheRecord<ViewerAnnotation> = {
+        items: plain,
+        createdAt: now,
+        lastAccessed: now,
+      };
+      const req = store.put(record, key);
 
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
     });
+    // Prune expired / excess annotation entries in the background
+    pruneStore(ANNOTATIONS_STORE, {
+      now,
+      maxEntries: ANNOTATIONS_MAX_ENTRIES,
+      ttlMs: ANNOTATIONS_TTL_MS,
+    }).catch(() => {});
   } catch (err) {
     console.warn('Failed to save to IndexedDB, using memory fallback:', err);
     memoryFallback.set(key, JSON.parse(JSON.stringify(annotations)));
@@ -87,32 +80,52 @@ export async function saveAnnotationsToIdb(
 }
 
 /**
- * Loads annotations for a specific file key from IndexedDB.
+ * Loads annotations for a specific file key from IndexedDB, refreshing lastAccessed
+ * and transparently upgrading legacy raw-array records.
  */
 export async function loadAnnotationsFromIdb(
   key: string
 ): Promise<ViewerAnnotation[] | null> {
-  if (!getIndexedDB()) {
+  if (!getIndexedDBFactory()) {
     const cached = memoryFallback.get(key);
     return cached ? JSON.parse(JSON.stringify(cached)) : null;
   }
 
   try {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
+    const db = await openViewerDb();
+    const now = Date.now();
+    return await new Promise<ViewerAnnotation[] | null>((resolve, reject) => {
+      const tx = db.transaction(ANNOTATIONS_STORE, 'readwrite');
+      const store = tx.objectStore(ANNOTATIONS_STORE);
       const req = store.get(key);
 
       req.onsuccess = () => {
         const res = req.result;
-        if (Array.isArray(res)) {
-          resolve(res as ViewerAnnotation[]);
-        } else {
-          // If not in IDB, check fallback
-          const cached = memoryFallback.get(key);
-          resolve(cached ? JSON.parse(JSON.stringify(cached)) : null);
+        if (res && typeof res === 'object' && Array.isArray(res.items)) {
+          const rec = res as AnnotationCacheRecord<ViewerAnnotation>;
+          if (now - rec.lastAccessed > ANNOTATIONS_TTL_MS) {
+            store.delete(key);
+            resolve(null);
+            return;
+          }
+          rec.lastAccessed = now;
+          store.put(rec, key);
+          resolve(rec.items);
+          return;
         }
+        if (Array.isArray(res)) {
+          // Legacy raw array format
+          const upgraded: AnnotationCacheRecord<ViewerAnnotation> = {
+            items: res as ViewerAnnotation[],
+            createdAt: now,
+            lastAccessed: now,
+          };
+          store.put(upgraded, key);
+          resolve(res as ViewerAnnotation[]);
+          return;
+        }
+        const cached = memoryFallback.get(key);
+        resolve(cached ? JSON.parse(JSON.stringify(cached)) : null);
       };
       req.onerror = () => reject(req.error);
     });
@@ -128,13 +141,13 @@ export async function loadAnnotationsFromIdb(
  */
 export async function clearAnnotationsFromIdb(key: string): Promise<void> {
   memoryFallback.delete(key);
-  if (!getIndexedDB()) return;
+  if (!getIndexedDBFactory()) return;
 
   try {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
+    const db = await openViewerDb();
+    return await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ANNOTATIONS_STORE, 'readwrite');
+      const store = tx.objectStore(ANNOTATIONS_STORE);
       const req = store.delete(key);
 
       req.onsuccess = () => resolve();
