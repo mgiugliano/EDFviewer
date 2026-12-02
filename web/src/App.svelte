@@ -78,6 +78,8 @@
   let isDark = $state<boolean>(true);
   let isSidebarOpen = $state<boolean>(true);
   let isLoading = $state<boolean>(false);
+  let isOpeningFile = $state<boolean>(false);
+  let isLoadingAnnotations = $state<boolean>(false);
   let needsZoomWarning = $state<string | null>(null);
   let scanProgress = $state<ScanProgress | null>(null);
 
@@ -225,12 +227,16 @@
     edfClient.onProgress((prog) => {
       scanProgress = prog;
     });
-    edfClient.onAnnotations((items, _done) => {
-      if (!items || items.length === 0) return;
-      const existingIds = new Set(annotations.map((a) => a.id));
-      const converted = convertEmbeddedAnnotations(items, existingIds);
-      if (converted.length > 0) {
-        annotations = [...annotations, ...converted].sort((a, b) => a.onset - b.onset);
+    edfClient.onAnnotations((items, done) => {
+      if (items && items.length > 0) {
+        const existingIds = new Set(annotations.map((a) => a.id));
+        const converted = convertEmbeddedAnnotations(items, existingIds);
+        if (converted.length > 0) {
+          annotations = [...annotations, ...converted].sort((a, b) => a.onset - b.onset);
+        }
+      }
+      if (done) {
+        isLoadingAnnotations = false;
       }
     });
 
@@ -475,9 +481,12 @@
 
     try {
       isLoading = true;
+      isOpeningFile = true;
+      isLoadingAnnotations = true;
       const files = Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles];
       const mainFile = files[0];
       const info = await edfClient.open(files);
+      isOpeningFile = false;
       header = info;
       fileName = files.length > 1 ? `${mainFile.name} (+${files.length - 1} files)` : mainFile.name;
       tStart = 0;
@@ -534,6 +543,8 @@
       isLoading = false;
     } catch (err: any) {
       isLoading = false;
+      isOpeningFile = false;
+      isLoadingAnnotations = false;
       alert(`Failed to open recording: ${err?.message || err}`);
     }
   }
@@ -1130,6 +1141,7 @@
     {isSidebarOpen}
     {isAnnotationSidebarOpen}
     annotationCount={visibleAnnotations.length}
+    {isLoadingAnnotations}
     {isSpectrogramMode}
     {canEnableSpectrogram}
     onToggleSpectrogram={handleToggleSpectrogram}
@@ -1154,6 +1166,42 @@
       (isAnnotationSidebarOpen = !isAnnotationSidebarOpen)}
     onOpenShortcuts={() => (showShortcutsModal = true)}
   />
+
+  <!-- Global Background Loading / Comments Progress Banner -->
+  {#if isOpeningFile || isLoadingAnnotations}
+    {@const hasPct =
+      !isOpeningFile &&
+      scanProgress &&
+      scanProgress.bytesTotal > 0 &&
+      scanProgress.bytesDone < scanProgress.bytesTotal}
+    {@const pct = hasPct
+      ? Math.min(100, Math.round((scanProgress!.bytesDone / scanProgress!.bytesTotal) * 100))
+      : null}
+    <div class="global-progress-banner" role="status" aria-live="polite">
+      <div class="global-progress-track">
+        {#if pct !== null}
+          <div class="global-progress-fill" style="width: {pct}%;"></div>
+        {:else}
+          <div class="global-progress-fill indeterminate"></div>
+        {/if}
+      </div>
+      <div class="global-progress-text">
+        <span class="mini-spinner"></span>
+        {#if isOpeningFile}
+          <span>Opening recording &amp; reading channels/comments…</span>
+        {:else if pct !== null}
+          <span>
+            Indexing overview &amp; loading comments… {pct}%
+            {#if scanProgress?.annotationsSoFar}
+              ({scanProgress.annotationsSoFar} found)
+            {/if}
+          </span>
+        {:else}
+          <span>Loading comments &amp; annotations…</span>
+        {/if}
+      </div>
+    </div>
+  {/if}
 
   <!-- Main Work Area (Sidebar + Viewport) -->
   <div class="main-body">
@@ -1230,6 +1278,7 @@
       {annotationSets}
       {channelLabels}
       hasHfoReports={hfoReports.length > 0}
+      {isLoadingAnnotations}
       onToggleOpen={() =>
         (isAnnotationSidebarOpen = !isAnnotationSidebarOpen)}
       onJumpToAnnotation={handleJumpToAnnotation}
@@ -1366,6 +1415,70 @@
     position: relative;
     background-color: var(--bg-primary);
     color: var(--text-primary);
+  }
+
+  .global-progress-banner {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+    z-index: 30;
+  }
+
+  .global-progress-track {
+    width: 100%;
+    height: 3px;
+    background: var(--bg-tertiary);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .global-progress-fill {
+    height: 100%;
+    background: var(--accent-color, #3b82f6);
+    transition: width 0.2s ease;
+  }
+
+  .global-progress-fill.indeterminate {
+    width: 35%;
+    position: absolute;
+    left: 0;
+    animation: indeterminate-slide 1.2s ease-in-out infinite;
+  }
+
+  @keyframes indeterminate-slide {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(320%);
+    }
+  }
+
+  .global-progress-text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 14px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  .mini-spinner {
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--border-color);
+    border-top-color: var(--accent-color, #3b82f6);
+    border-radius: 50%;
+    animation: spin-progress 0.75s linear infinite;
+    flex-shrink: 0;
+  }
+
+  @keyframes spin-progress {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .main-body {

@@ -14,6 +14,7 @@
     annotationSets?: AnnotationSet[];
     channelLabels?: string[];
     hasHfoReports?: boolean;
+    isLoadingAnnotations?: boolean;
     onToggleOpen: () => void;
     onJumpToAnnotation: (onsetSec: number) => void;
     onEditAnnotation: (ann: ViewerAnnotation) => void;
@@ -36,6 +37,7 @@
     annotationSets = [],
     channelLabels = [],
     hasHfoReports = false,
+    isLoadingAnnotations = false,
     onToggleOpen,
     onJumpToAnnotation,
     onEditAnnotation,
@@ -56,6 +58,29 @@
   let filterChannel = $state('ALL');
   let fileInputEl: HTMLInputElement | null = $state(null);
   let hfoFileInputEl: HTMLInputElement | null = $state(null);
+  let listEl: HTMLDivElement | null = $state(null);
+  let isListScrollable = $state(false);
+  let hasMoreBelow = $state(false);
+
+  function updateScrollState() {
+    if (!listEl) {
+      isListScrollable = false;
+      hasMoreBelow = false;
+      return;
+    }
+    const scrollable = listEl.scrollHeight > listEl.clientHeight + 4;
+    isListScrollable = scrollable;
+    hasMoreBelow = scrollable && listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 10;
+  }
+
+  $effect(() => {
+    // Recompute scroll indicators whenever filtered list or open state changes
+    const _len = filteredAnnotations.length;
+    const _open = isOpen;
+    void _len;
+    void _open;
+    requestAnimationFrame(() => updateScrollState());
+  });
 
   // Summary counts
   const labelCounts = $derived(getAnnotationCountsByLabel(annotations));
@@ -182,8 +207,11 @@
   <!-- Sidebar Header -->
   <div class="sidebar-header">
     <div class="header-left">
-      <span class="header-icon">🏷️</span>
-      <h2 class="header-title">Annotations ({annotations.length})</h2>
+      <span class="header-icon">💬</span>
+      <h2 class="header-title">Comments</h2>
+      <span class="header-count-badge" title="{annotations.length} total comments/annotations">
+        {annotations.length}
+      </span>
     </div>
     <button
       class="close-btn"
@@ -196,6 +224,12 @@
   </div>
 
   {#if isOpen}
+    {#if isLoadingAnnotations}
+      <div class="sidebar-loading-bar" role="status">
+        <span class="sidebar-spinner"></span>
+        <span>Loading comments from file…</span>
+      </div>
+    {/if}
     <!-- Annotation Sets / Layers Section -->
     {#if annotationSets.length > 0}
       <div class="sets-section">
@@ -369,8 +403,27 @@
       {/if}
     </div>
 
+    <!-- List Count & Scroll Hint Bar -->
+    {#if filteredAnnotations.length > 0}
+      <div class="list-meta-bar">
+        <span class="list-count-text">
+          💬 Showing {filteredAnnotations.length} of {annotations.length}
+        </span>
+        {#if isListScrollable}
+          <span class="scroll-hint-pill" title="Scroll down to browse all comments">
+            ↕ Scroll
+          </span>
+        {/if}
+      </div>
+    {/if}
+
     <!-- Annotations List -->
-    <div class="annotations-list">
+    <div class="annotations-list-wrap">
+      <div
+        class="annotations-list"
+        bind:this={listEl}
+        onscroll={updateScrollState}
+      >
       {#if filteredAnnotations.length === 0}
         <div class="empty-list">
           <span class="empty-icon">📝</span>
@@ -468,6 +521,16 @@
           </div>
         {/each}
       {/if}
+      </div>
+      {#if hasMoreBelow}
+        <button
+          class="scroll-more-indicator"
+          onclick={() => listEl?.scrollBy({ top: 180, behavior: 'smooth' })}
+          title="Scroll down to see more comments"
+        >
+          ↓ Scroll down for more comments
+        </button>
+      {/if}
     </div>
   {/if}
 </aside>
@@ -519,6 +582,50 @@
     color: var(--text-primary);
   }
 
+  .header-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgba(59, 130, 246, 0.2);
+    color: #60a5fa;
+    border: 1px solid rgba(59, 130, 246, 0.4);
+  }
+
+  .sidebar-loading-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: rgba(59, 130, 246, 0.12);
+    border-bottom: 1px solid rgba(59, 130, 246, 0.3);
+    font-size: 11px;
+    color: var(--text-primary);
+    flex-shrink: 0;
+  }
+
+  .sidebar-spinner {
+    width: 11px;
+    height: 11px;
+    border: 2px solid var(--border-color);
+    border-top-color: var(--accent-color, #3b82f6);
+    border-radius: 50%;
+    animation: sidebar-spin 0.75s linear infinite;
+    flex-shrink: 0;
+  }
+
+  @keyframes sidebar-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   .close-btn {
     background: transparent;
     border: none;
@@ -554,6 +661,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
+    max-height: 84px;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 
   .summary-chip {
@@ -855,13 +965,93 @@
     background: rgba(0, 0, 0, 0.15);
   }
 
+  .list-meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 12px;
+    background: var(--bg-tertiary);
+    border-bottom: 1px solid var(--border-color);
+    font-size: 11px;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
+  .list-count-text {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scroll-hint-pill {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: rgba(59, 130, 246, 0.16);
+    color: #60a5fa;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+  }
+
+  .annotations-list-wrap {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
   .annotations-list {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    padding: 8px 10px;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--text-muted) var(--bg-tertiary);
+    padding: 8px 10px 28px 10px;
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+
+  .annotations-list::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .annotations-list::-webkit-scrollbar-track {
+    background: var(--bg-tertiary);
+  }
+
+  .annotations-list::-webkit-scrollbar-thumb {
+    background: var(--text-muted);
+    border-radius: 4px;
+  }
+
+  .annotations-list::-webkit-scrollbar-thumb:hover {
+    background: var(--text-secondary);
+  }
+
+  .scroll-more-indicator {
+    position: absolute;
+    left: 10px;
+    right: 18px;
+    bottom: 6px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(59, 130, 246, 0.45);
+    background: rgba(15, 23, 42, 0.88);
+    color: #93c5fd;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(4px);
+    z-index: 5;
+  }
+
+  .scroll-more-indicator:hover {
+    background: rgba(30, 64, 175, 0.92);
+    color: #ffffff;
   }
 
   .empty-list {
@@ -896,6 +1086,7 @@
 
   .annotation-card {
     display: flex;
+    flex-shrink: 0;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
     border-radius: 6px;

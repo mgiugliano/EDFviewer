@@ -16,6 +16,7 @@
     isSidebarOpen: boolean;
     isAnnotationSidebarOpen?: boolean;
     annotationCount?: number;
+    isLoadingAnnotations?: boolean;
     isSpectrogramMode?: boolean;
     canEnableSpectrogram?: boolean;
     onToggleSpectrogram?: () => void;
@@ -51,6 +52,7 @@
     isSidebarOpen,
     isAnnotationSidebarOpen = false,
     annotationCount = 0,
+    isLoadingAnnotations = false,
     isSpectrogramMode = false,
     canEnableSpectrogram = false,
     onToggleSpectrogram,
@@ -220,8 +222,15 @@
       onclick={onToggleAnnotationSidebar}
       title="Toggle Annotations Sidebar (A)"
     >
-      <span class="btn-icon">🏷️</span>
-      <span>Annotations ({annotationCount})</span>
+      <span class="btn-icon">{isLoadingAnnotations ? '⏳' : '💬'}</span>
+      <span>Annotations</span>
+      {#if isLoadingAnnotations}
+        <span class="annot-count-badge loading">…</span>
+      {:else}
+        <span class="annot-count-badge {annotationCount > 0 ? 'has-items' : ''}">
+          {annotationCount}
+        </span>
+      {/if}
     </button>
 
     <!-- Page Duration Selector -->
@@ -553,5 +562,33 @@
 
   .help-btn {
     font-weight: 700;
+  }
+
+  .annot-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 10px;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: var(--bg-primary);
+    color: var(--text-muted);
+    border: 1px solid var(--border-color);
+  }
+
+  .annot-count-badge.has-items {
+    background: rgba(59, 130, 246, 0.2);
+    color: #60a5fa;
+    border-color: rgba(59, 130, 246, 0.45);
+  }
+
+  .annot-count-badge.loading {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+    border-color: rgba(245, 158, 11, 0.45);
   }
 </style>
