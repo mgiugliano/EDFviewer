@@ -53,7 +53,6 @@
     DEFAULT_ANNOTATION_PRESETS,
     findNextAnnotationTime,
     findPrevAnnotationTime,
-    loadAnnotationsFromIdb,
     makeContentAnnotationKey,
     clearAnnotationsFromIdb,
     importAnnotationsCsv,
@@ -69,7 +68,7 @@
     type HfoSummaryReport,
   } from './lib/hfo/hfoParser.js';
   import HfoSummaryModal from './lib/hfo/HfoSummaryModal.svelte';
-  import { pruneViewerCache } from './lib/storage/idbCache.js';
+  import { clearViewerCache, pruneViewerCache } from './lib/storage/idbCache.js';
 
   // Application State using Svelte 5 Runes
   let edfClient: EdfClient | null = null;
@@ -242,7 +241,9 @@
 
     window.addEventListener('keydown', handleGlobalKeydown);
 
-    // Background LRU + TTL cleanup of IndexedDB cache on startup
+    // Start each page load with a clean annotation slate (no stale imported HFO/CSV layers)
+    // and run background LRU + TTL maintenance on the overview pyramid cache.
+    clearViewerCache({ clearOverview: false, clearAnnotations: true }).catch(() => {});
     pruneViewerCache().catch(() => {});
   });
 
@@ -503,35 +504,13 @@
         montage = createDefaultMontage(info);
       }
 
-      // Load saved annotations for this file (content-fingerprinted key prevents same-name collisions)
+      // Always start fresh when opening a recording so previous sessions or imported
+      // HFO/CSV overlays are never resurrected silently from IndexedDB.
+      autosaver.cancel();
       currentStorageKey = await makeContentAnnotationKey(files);
-      const savedAnns = await loadAnnotationsFromIdb(currentStorageKey);
-      annotations = savedAnns ? savedAnns : [];
+      annotations = [];
       annotationSets = [];
       hfoReports = [];
-
-      // Reconstruct sets if present
-      if (savedAnns && savedAnns.length > 0) {
-        const foundSets = new Map<string, AnnotationSet>();
-        for (const a of savedAnns) {
-          if (a.setId && !foundSets.has(a.setId)) {
-            foundSets.set(a.setId, {
-              id: a.setId,
-              name: a.source === 'hfoapp' ? 'HFOapp Report' : 'Imported Set',
-              visible: true,
-              color: a.color || '#4361ee',
-              source: a.source || 'imported',
-              count: 0,
-            });
-          }
-        }
-        for (const a of savedAnns) {
-          if (a.setId && foundSets.has(a.setId)) {
-            foundSets.get(a.setId)!.count++;
-          }
-        }
-        annotationSets = Array.from(foundSets.values());
-      }
 
       editingAnnotation = null;
       showEditAnnotationModal = false;

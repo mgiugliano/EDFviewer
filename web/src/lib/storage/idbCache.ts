@@ -432,18 +432,25 @@ export async function getCacheStats(): Promise<CacheStats> {
 
 /**
  * Clears cached data from IndexedDB.
- * By default clears only the `overview` cache; pass `{ includeAnnotations: true }` to wipe both stores.
+ * Defaults to clearing `overview` only; pass `clearOverview: false, clearAnnotations: true`
+ * or `includeAnnotations: true` to control which stores are cleared.
  */
 export async function clearViewerCache(options?: {
   includeAnnotations?: boolean;
+  clearOverview?: boolean;
+  clearAnnotations?: boolean;
 }): Promise<void> {
   if (!getIndexedDBFactory()) return;
   try {
     const db = await openViewerDb();
-    const stores: string[] = [OVERVIEW_STORE];
-    if (options?.includeAnnotations) {
+    const stores: string[] = [];
+    if (options?.clearOverview !== false) {
+      stores.push(OVERVIEW_STORE);
+    }
+    if (options?.includeAnnotations || options?.clearAnnotations) {
       stores.push(ANNOTATIONS_STORE);
     }
+    if (stores.length === 0) return;
     await new Promise<void>((resolve) => {
       const tx = db.transaction(stores, 'readwrite');
       for (const s of stores) {
