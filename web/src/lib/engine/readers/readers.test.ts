@@ -288,12 +288,14 @@ MainsFrequency=50
       expect(info.channels[0].displayUnit).toBe('µV');
       expect(info.durationSeconds).toBeCloseTo(3598.5, 1);
 
-      // Verify embedded LabChart annotations
+      // Verify embedded LabChart annotations (global vs channel-specific)
       expect(info.annotations.length).toBe(388);
       expect(info.annotations[0].text).toBe('Proictal_STOP');
+      expect(info.annotations[0].channel).toBeUndefined();
       expect(info.annotations[0].onset).toBeCloseTo(59.5, 2);
-      const seizureStart = info.annotations.find((a) => a.text.includes('Tonic-clonic seizure start'));
+      const seizureStart = info.annotations.find((a) => a.text === 'Tonic-clonic seizure start');
       expect(seizureStart).toBeDefined();
+      expect(seizureStart!.channel).toBe('CA3D-R');
       expect(seizureStart!.onset).toBeCloseTo(100.22, 2);
 
       // Decode across block 0 (2000 samples = 0.5s) into block 1 (t=0..1.5s)

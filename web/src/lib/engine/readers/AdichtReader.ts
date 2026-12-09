@@ -547,18 +547,18 @@ function parseMapStream(mapBytes: Uint8Array): ParsedMapResult {
     }
   });
 
-  // Build formatted Annotation[] sorted chronologically
+  // Build formatted Annotation[] sorted chronologically, preserving channel-specific assignment
   const annotations: Annotation[] = rawComments
     .map((c) => {
-      let text = c.text;
-      if (c.channelIdx >= 0) {
-        const chTitle = channelTitles[c.channelIdx] || `Ch ${c.channelIdx + 1}`;
-        text = `[${chTitle}] ${text}`;
-      }
+      const channel =
+        c.channelIdx >= 0
+          ? channelTitles[c.channelIdx] || `Ch ${c.channelIdx + 1}`
+          : undefined;
       return {
         onset: c.onsetSec,
         duration: null,
-        text,
+        text: c.text,
+        channel,
       };
     })
     .sort((a, b) => a.onset - b.onset);

@@ -19,9 +19,10 @@ export function convertEmbeddedAnnotations(
     const text = (raw.text || '').trim();
     if (!text) continue;
 
-    // Deterministic id for embedded annotations based on onset, duration, and text
+    // Deterministic id for embedded annotations based on onset, duration, channel, and text
     const dur = raw.duration ?? 0;
-    const key = `emb_${raw.onset.toFixed(3)}_${dur.toFixed(3)}_${text}_${i}`;
+    const ch = raw.channel ? raw.channel.trim() : undefined;
+    const key = `emb_${raw.onset.toFixed(3)}_${dur.toFixed(3)}_${ch || 'ALL'}_${text}_${i}`;
     if (existingIds.has(key)) continue;
 
     result.push({
@@ -29,6 +30,7 @@ export function convertEmbeddedAnnotations(
       onset: raw.onset,
       duration: Math.max(0, dur),
       label: text,
+      channel: ch,
       color: getLabelColor(text),
       source: 'embedded',
     });

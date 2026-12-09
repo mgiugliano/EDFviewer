@@ -112,6 +112,8 @@ export interface Annotation {
   onset: number;
   duration: number | null;
   text: string;
+  /** Optional channel label when the comment is anchored to a specific channel (e.g. LabChart .adicht) */
+  channel?: string;
 }
 
 /**

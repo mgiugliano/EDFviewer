@@ -89,17 +89,24 @@ export function parseHfoSummaryFile(text: string, fileName?: string): HfoSummary
         const cols = cleanHeader.split(',').map((c) => c.trim().toLowerCase());
         cols.forEach((col, idx) => {
           if (col.includes('trial')) colIndices['trial'] = idx;
-          if (col.includes('channel')) colIndices['channel'] = idx;
-          if (col.includes('gammadur')) colIndices['gammadur'] = idx;
-          if (col.includes('rippledur')) colIndices['rippledur'] = idx;
-          if (col.includes('fastrippledur')) colIndices['fastrippledur'] = idx;
-          if (col.includes('ultrafastdur')) colIndices['ultrafastdur'] = idx;
-          if (col.includes('spikedur')) colIndices['spikedur'] = idx;
-          if (col.includes('gammano') || col.includes('gammacount')) colIndices['gammano'] = idx;
-          if (col.includes('rippleno') || col.includes('ripplecount')) colIndices['rippleno'] = idx;
-          if (col.includes('fastrippleno') || col.includes('fastripplecount')) colIndices['fastrippleno'] = idx;
-          if (col.includes('ultrafastno') || col.includes('ultrafastcount')) colIndices['ultrafastno'] = idx;
-          if (col.includes('spikeno') || col.includes('spikecount')) colIndices['spikeno'] = idx;
+          else if (col.includes('channel')) colIndices['channel'] = idx;
+          else if (col.includes('gammadur')) colIndices['gammadur'] = idx;
+          else if (col.includes('fastrippledur') || col.includes('fast ripple dur')) {
+            colIndices['fastrippledur'] = idx;
+          } else if (col.includes('rippledur')) {
+            colIndices['rippledur'] = idx;
+          } else if (col.includes('ultrafastdur')) colIndices['ultrafastdur'] = idx;
+          else if (col.includes('spikedur')) colIndices['spikedur'] = idx;
+          else if (col.includes('gammano') || col.includes('gammacount')) colIndices['gammano'] = idx;
+          else if (col.includes('fastrippleno') || col.includes('fastripplecount')) {
+            colIndices['fastrippleno'] = idx;
+          } else if (col.includes('rippleno') || col.includes('ripplecount')) {
+            colIndices['rippleno'] = idx;
+          } else if (col.includes('ultrafastno') || col.includes('ultrafastcount')) {
+            colIndices['ultrafastno'] = idx;
+          } else if (col.includes('spikeno') || col.includes('spikecount')) {
+            colIndices['spikeno'] = idx;
+          }
         });
       }
       continue;

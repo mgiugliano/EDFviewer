@@ -94,4 +94,28 @@ describe('HFOapp Report Parser', () => {
       expect(annotations.length).toBe(181);
     }
   });
+
+  it('does not overwrite RippleNo / RippleDur(s) with FastrippleNo / FastrippleDur(s) in *_summary.txt', () => {
+    const rippleSummaryText = `NoTrial, Channel, GammaDur(s), RippleDur(s), FastrippleDur(s), UltrafastDur(s), SpikeDur(s), GammaNo, RippleNo, FastrippleNo, UltrafastNo, SpikeNo
+1, FCR, 0.000, 12.908, 0.000, 0.000, 0.000, 0, 414, 0, 0, 0
+1, CA3D-R, 0.000, 4.990, 0.000, 0.000, 0.000, 0, 144, 0, 0, 0`;
+
+    const rSum = parseHfoSummaryFile(rippleSummaryText, '20201007a_CUT_HFO_100-250Hz_summary.txt');
+    expect(rSum.channels[0].rippleCount).toBe(414);
+    expect(rSum.channels[0].rippleDurSec).toBeCloseTo(12.908, 3);
+    expect(rSum.channels[0].fastrippleCount).toBe(0);
+    expect(rSum.channels[0].fastrippleDurSec).toBe(0);
+    expect(rSum.totalEvents).toBe(558);
+
+    const frSummaryText = `NoTrial, Channel, GammaDur(s), RippleDur(s), FastrippleDur(s), UltrafastDur(s), SpikeDur(s), GammaNo, RippleNo, FastrippleNo, UltrafastNo, SpikeNo
+1, FCR, 0.000, 0.000, 5.541, 0.000, 0.000, 0, 0, 534, 0, 0
+1, CA3D-R, 0.000, 0.000, 2.495, 0.000, 0.000, 0, 0, 192, 0, 0`;
+
+    const frSum = parseHfoSummaryFile(frSummaryText, '20201007a_CUT_pHFO_250-800Hz_summary.txt');
+    expect(frSum.channels[0].rippleCount).toBe(0);
+    expect(frSum.channels[0].rippleDurSec).toBe(0);
+    expect(frSum.channels[0].fastrippleCount).toBe(534);
+    expect(frSum.channels[0].fastrippleDurSec).toBeCloseTo(5.541, 3);
+    expect(frSum.totalEvents).toBe(726);
+  });
 });
