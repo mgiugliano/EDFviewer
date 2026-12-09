@@ -823,8 +823,9 @@
             </label>
             <label>Speed:
               <select class="tts-select" id="rateSelect">
-                <option value="0.85">0.85×</option>
-                <option value="1" selected>1.0×</option>
+                <option value="0.75">0.75×</option>
+                <option value="0.85" selected>0.85×</option>
+                <option value="1">1.0×</option>
                 <option value="1.15">1.15×</option>
                 <option value="1.25">1.25×</option>
               </select>
@@ -901,12 +902,30 @@
       if (prevSelected && Number(prevSelected) < availableVoices.length) {
         voiceSelect.value = prevSelected;
       } else {
-        // Pick the most natural English voice available on macOS / Chrome / Edge
-        const preferred = ['Samantha', 'Google US English', 'Daniel', 'Karen', 'Aria', 'Guy', 'Alex'];
-        const matchIdx = availableVoices.findIndex((v) =>
-          preferred.some((p) => v.name.includes(p))
-        );
-        if (matchIdx >= 0) voiceSelect.value = String(matchIdx);
+        // Rank available English voices to automatically pick the highest-quality neural/enhanced voice
+        function scoreVoice(v) {
+          const n = v.name || '';
+          let s = 0;
+          if (/natural|neural|premium|enhanced/i.test(n)) s += 100;
+          if (/Microsoft (Aria|Jenny|Guy|Sonia|Ryan|Libby)/i.test(n)) s += 90;
+          if (/Google US English/i.test(n)) s += 85;
+          if (/Google UK English (Female|Male)/i.test(n)) s += 80;
+          if (/\b(Ava|Allison|Zoe|Samantha|Serena|Daniel|Karen|Moira|Alex)\b/i.test(n)) s += 60;
+          if (/en-US/i.test(v.lang)) s += 10;
+          else if (/en-GB/i.test(v.lang)) s += 8;
+          if (/compact|espeak|novelty|albert|bad news|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox/i.test(n)) s -= 200;
+          return s;
+        }
+        let bestIdx = 0;
+        let bestScore = -Infinity;
+        availableVoices.forEach((v, i) => {
+          const sc = scoreVoice(v);
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestIdx = i;
+          }
+        });
+        voiceSelect.value = String(bestIdx);
       }
     }
 
@@ -948,7 +967,7 @@
 
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'en-US';
-      utter.rate = parseFloat(rateSelect.value) || 1.0;
+      utter.rate = parseFloat(rateSelect.value) || 0.85;
       const vIdx = parseInt(voiceSelect.value, 10);
       if (!isNaN(vIdx) && availableVoices[vIdx]) {
         utter.voice = availableVoices[vIdx];
