@@ -228,11 +228,15 @@
       overlayCanvasEl.height = targetH;
     }
 
-    requestDraw();
+    if (animFrameId) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = 0;
+    }
+    draw();
   }
 
   function requestDraw() {
-    if (animFrameId) cancelAnimationFrame(animFrameId);
+    if (animFrameId) return;
     animFrameId = requestAnimationFrame(draw);
   }
 
