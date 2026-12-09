@@ -47,6 +47,8 @@
   import PresetNameModal from './lib/components/PresetNameModal.svelte';
   import EditAnnotationModal from './lib/components/EditAnnotationModal.svelte';
   import ExportEdfModal from './lib/components/ExportEdfModal.svelte';
+  import VideoSyncPanel from './lib/components/VideoSyncPanel.svelte';
+  import { classifyVideoFile, computeAutoPageTStart } from './lib/video/videoSync.js';
 
   // Annotations
   import {
@@ -156,6 +158,14 @@
   let playbackAnimId = 0;
   let lastPlayTime = 0;
 
+  // Synchronized Local Video-EEG State (null when no video is loaded -> UI identical)
+  let videoUrl = $state<string | null>(null);
+  let videoFileName = $state<string>('');
+  let videoOffsetSec = $state<number>(0);
+  let isVideoFloating = $state<boolean>(false);
+  let videoPlayheadSec = $state<number>(0);
+  let videoPanelRef = $state<any>(null);
+
   // Window drag & drop overlay
   let isDraggingFileOver = $state<boolean>(false);
 
@@ -254,6 +264,7 @@
 
   onDestroy(() => {
     if (playbackAnimId) cancelAnimationFrame(playbackAnimId);
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
     window.removeEventListener('keydown', handleGlobalKeydown);
     edfClient?.close();
   });
@@ -647,6 +658,13 @@
         return;
       }
 
+      // Check for local video file (.mp4, .webm, .mov, or convertible .mpg/.avi)
+      const videoFile = droppedFiles.find((f) => classifyVideoFile(f.name) !== 'not_video');
+      if (videoFile) {
+        handleOpenVideoFile(videoFile);
+        return;
+      }
+
       // Check for annotations (TXT / CSV / TSV)
       for (const file of droppedFiles) {
         const lower = file.name.toLowerCase();
@@ -672,29 +690,78 @@
     const dur = Math.max(0.05, newEnd - newStart);
     pageDurationSec = Math.round(dur * 100) / 100;
     tStart = Math.max(0, Math.min(Math.max(0, duration - pageDurationSec), newStart));
+    // If playhead falls outside the newly panned window, snap playhead cleanly into view
+    if (videoUrl && (videoPlayheadSec < tStart || videoPlayheadSec > tStart + pageDurationSec)) {
+      videoPlayheadSec = tStart;
+    }
   }
 
   function handlePageStart() {
     tStart = 0;
+    if (videoUrl) videoPlayheadSec = 0;
   }
 
   function handlePagePrev(multiplier = 1) {
     tStart = Math.max(0, tStart - pageDurationSec * multiplier);
+    if (videoUrl) videoPlayheadSec = tStart;
   }
 
   function handlePageNext(multiplier = 1) {
     tStart = Math.min(Math.max(0, duration - pageDurationSec), tStart + pageDurationSec * multiplier);
+    if (videoUrl) videoPlayheadSec = tStart;
   }
 
   function handlePageEnd() {
     tStart = Math.max(0, duration - pageDurationSec);
+    if (videoUrl) videoPlayheadSec = tStart;
   }
 
   function handleSeek(targetSec: number) {
     tStart = Math.max(0, Math.min(Math.max(0, duration - pageDurationSec), targetSec));
+    if (videoUrl) videoPlayheadSec = Math.max(0, Math.min(duration, targetSec));
+  }
+
+  function handleOpenVideoFile(file: File) {
+    const kind = classifyVideoFile(file.name);
+    if (kind === 'needs_conversion') {
+      alert(
+        `"${file.name}" is in a legacy format (.mpg/.avi) that web browsers cannot play natively.\n\n` +
+          `Please convert it to MP4 (H.264) or WebM using HandBrake (free, open-source):\nhttps://handbrake.fr/downloads.php`
+      );
+      return;
+    }
+    if (videoUrl) {
+      URL.revokeObjectURL(videoUrl);
+    }
+    videoUrl = URL.createObjectURL(file);
+    videoFileName = file.name;
+    videoPlayheadSec = tStart;
+    isVideoFloating = false;
+  }
+
+  function handleCloseVideo() {
+    videoPanelRef?.pause();
+    if (videoUrl) {
+      URL.revokeObjectURL(videoUrl);
+    }
+    videoUrl = null;
+    videoFileName = '';
+    isPlaying = false;
+  }
+
+  function handleVideoTimeUpdate(newEegTimeSec: number, _playing: boolean) {
+    videoPlayheadSec = newEegTimeSec;
+    const nextStart = computeAutoPageTStart(newEegTimeSec, tStart, pageDurationSec, duration);
+    if (nextStart !== null) {
+      tStart = nextStart;
+    }
   }
 
   function handleTogglePlay() {
+    if (videoUrl && videoPanelRef) {
+      videoPanelRef.togglePlay();
+      return;
+    }
     isPlaying = !isPlaying;
     if (isPlaying) {
       lastPlayTime = performance.now();
@@ -1007,6 +1074,9 @@
   function handleJumpToAnnotation(onsetSec: number) {
     const target = Math.max(0, onsetSec - 1.0);
     tStart = Math.max(0, Math.min(Math.max(0, duration - pageDurationSec), target));
+    if (videoUrl) {
+      videoPlayheadSec = Math.max(0, Math.min(duration, onsetSec));
+    }
   }
 
   function handleJumpNextAnnotation() {
@@ -1201,6 +1271,8 @@
       exportEdfError = null;
       showExportEdfModal = true;
     }}
+    hasVideoLoaded={Boolean(videoUrl)}
+    onOpenVideoFile={handleOpenVideoFile}
     onOpenShortcuts={() => (showShortcutsModal = true)}
   />
 
@@ -1274,7 +1346,11 @@
           {isAnnotateMode}
           {activePreset}
           selectedAnnotationId={editingAnnotation?.id ?? null}
+          playheadTime={videoUrl ? videoPlayheadSec : null}
           onTimeChange={handleTimeChange}
+          onSeekPlayhead={(tSec) => {
+            videoPlayheadSec = tSec;
+          }}
           onCreateAnnotation={handleCreateAnnotation}
           onSelectAnnotation={(ann) => (editingAnnotation = ann)}
           onEditAnnotation={(ann) => {
@@ -1306,6 +1382,24 @@
         </div>
       {/if}
     </main>
+
+    <!-- Synchronized Local Video Panel (only rendered when a video is loaded) -->
+    {#if videoUrl}
+      <VideoSyncPanel
+        bind:this={videoPanelRef}
+        {videoUrl}
+        {videoFileName}
+        eegPlayheadSec={videoPlayheadSec}
+        eegDurationSec={duration}
+        offsetSec={videoOffsetSec}
+        isFloating={isVideoFloating}
+        onOffsetChange={(off) => (videoOffsetSec = off)}
+        onVideoTimeUpdate={handleVideoTimeUpdate}
+        onPlayStateChange={(playing) => (isPlaying = playing)}
+        onToggleFloating={() => (isVideoFloating = !isVideoFloating)}
+        onClose={handleCloseVideo}
+      />
+    {/if}
 
     <!-- Annotations Sidebar -->
     <AnnotationSidebar

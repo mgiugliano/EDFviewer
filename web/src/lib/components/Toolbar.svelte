@@ -38,6 +38,8 @@
     onToggleSidebar: () => void;
     onToggleAnnotationSidebar?: () => void;
     onOpenExportEdf?: () => void;
+    hasVideoLoaded?: boolean;
+    onOpenVideoFile?: (file: File) => void;
     onOpenShortcuts: () => void;
   }
 
@@ -73,11 +75,14 @@
     onToggleSidebar,
     onToggleAnnotationSidebar,
     onOpenExportEdf,
+    hasVideoLoaded = false,
+    onOpenVideoFile,
     onOpenShortcuts,
   }: Props = $props();
 
   let fileInputEl: HTMLInputElement | null = $state(null);
   let jsonInputEl: HTMLInputElement | null = $state(null);
+  let videoInputEl: HTMLInputElement | null = $state(null);
 
   function handleFileChange(e: Event) {
     const input = e.target as HTMLInputElement;
@@ -155,6 +160,19 @@
       onchange={handleJsonChange}
       style="display: none;"
     />
+    <input
+      type="file"
+      accept=".mp4,.webm,.mov,.m4v,.ogv,video/*"
+      bind:this={videoInputEl}
+      onchange={(e) => {
+        const input = e.target as HTMLInputElement;
+        if (input.files && input.files[0]) {
+          onOpenVideoFile?.(input.files[0]);
+          input.value = '';
+        }
+      }}
+      style="display: none;"
+    />
 
     <button
       class="toolbar-btn primary"
@@ -171,6 +189,16 @@
         title="Export selected time clip or full recording as EDF+ (with embedded comments)"
       >
         <span class="btn-icon">✂️</span> Export EDF+
+      </button>
+    {/if}
+
+    {#if header && onOpenVideoFile}
+      <button
+        class="toolbar-btn {hasVideoLoaded ? 'active' : ''}"
+        onclick={() => videoInputEl?.click()}
+        title="Load a local synchronized video (.mp4, .webm, .mov) for Video-EEG review"
+      >
+        <span class="btn-icon">🎬</span> Video
       </button>
     {/if}
 

@@ -24,7 +24,9 @@
     isAnnotateMode?: boolean;
     activePreset?: AnnotationPreset;
     selectedAnnotationId?: string | null;
+    playheadTime?: number | null;
     onTimeChange: (newTStart: number, newTEnd: number) => void;
+    onSeekPlayhead?: (tSec: number) => void;
     onOpenFilePrompt?: () => void;
     onCreateAnnotation?: (ann: {
       onset: number;
@@ -54,7 +56,9 @@
     isAnnotateMode = false,
     activePreset = DEFAULT_ANNOTATION_PRESETS[0],
     selectedAnnotationId = null,
+    playheadTime = null,
     onTimeChange,
+    onSeekPlayhead,
     onOpenFilePrompt,
     onCreateAnnotation,
     onSelectAnnotation,
@@ -110,6 +114,14 @@
       const grid = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)';
       renderer.setTheme({ background: bg, grid });
       renderer.setLineWidth(lineThickness);
+      requestDraw();
+    }
+  });
+
+  $effect(() => {
+    const _ph = playheadTime;
+    void _ph;
+    if (renderer && overlayCtx) {
       requestDraw();
     }
   });
@@ -281,6 +293,40 @@
       selectedId: selectedAnnotationId,
       creatingRange,
     });
+
+    // 4. Synchronized Video Playhead Cursor (only drawn when a video is loaded)
+    if (
+      playheadTime !== null &&
+      playheadTime !== undefined &&
+      Number.isFinite(playheadTime) &&
+      vp.tEnd > vp.tStart &&
+      playheadTime >= vp.tStart &&
+      playheadTime <= vp.tEnd
+    ) {
+      const plotW = Math.max(1, w - GUTTER_LEFT);
+      const frac = (playheadTime - vp.tStart) / (vp.tEnd - vp.tStart);
+      const px = GUTTER_LEFT + frac * plotW;
+      const plotH = Math.max(1, h - TIME_AXIS_HEIGHT);
+
+      overlayCtx.save();
+      overlayCtx.scale(dpr, dpr);
+      overlayCtx.strokeStyle = '#ef4444';
+      overlayCtx.lineWidth = 2;
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(px, 0);
+      overlayCtx.lineTo(px, plotH);
+      overlayCtx.stroke();
+
+      // Top playhead triangle marker
+      overlayCtx.fillStyle = '#ef4444';
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(px - 6, 0);
+      overlayCtx.lineTo(px + 6, 0);
+      overlayCtx.lineTo(px, 9);
+      overlayCtx.closePath();
+      overlayCtx.fill();
+      overlayCtx.restore();
+    }
   }
 
   // Pointer event handlers
@@ -471,7 +517,16 @@
         // ignore
       }
       isDragging = false;
-      onTimeChange(localT0, localT1);
+      const movedPx = Math.abs(e.clientX - dragStartX);
+      if (movedPx < 4 && onSeekPlayhead && playheadTime !== null && playheadTime !== undefined) {
+        const rect = containerEl.getBoundingClientRect();
+        const plotWidth = Math.max(1, rect.width - GUTTER_LEFT);
+        const clickX = Math.max(0, Math.min(plotWidth, e.clientX - rect.left - GUTTER_LEFT));
+        const clickedT = tStart + (clickX / plotWidth) * (tEnd - tStart);
+        onSeekPlayhead(Math.max(0, Math.min(duration, clickedT)));
+      } else {
+        onTimeChange(localT0, localT1);
+      }
     }
   }
 

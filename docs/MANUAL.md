@@ -229,6 +229,10 @@ You can import detection reports produced by **HFOapp** or automated detection a
 - **Export Clip as EDF+ (`✂️ Export EDF+` in the top toolbar)**: Crops any time window `[start, end]` (Current View, ±30 s, ±2.5 min, Full recording, or custom seconds) from **any** loaded format (`.edf`, `.adicht`, stitched `.ncs`, `.lay/.dat`) into a standards-compliant **EDF+C** binary file:
   - Supports exporting either the **visible montage channels** (including bipolar derivations and optionally baked digital filters) or **all raw channels**.
   - Embeds all comments/annotations falling inside `[start, end]` into the standard `EDF Annotations` TAL channel, automatically shifted to clip-relative timestamps (`onset - start`).
+- **Synchronized Local Video-EEG Playback (`🎬 Video` in the top toolbar)**: Load a local `.mp4` (H.264), `.webm`, or `.mov` video file (or drag-and-drop it onto the window) for 100% client-side behavioral seizure review:
+  - When no video is loaded, the interface remains completely unchanged.
+  - When loaded, a docked video panel opens beside the traces (with a **`❐ Float`** toggle for draggable Picture-in-Picture mode) and displays a synchronized red vertical playhead cursor on the EEG canvas.
+  - Clicking anywhere on the EEG, jumping to a comment, or scrubbing seeks the video immediately; pressing Play (`Space`) advances both video and EEG in lockstep with auto-paging, frame stepping (`-1f` / `+1f`), speed selection (`0.25×`–`4×`), and one-click clock alignment (**`⚓ Anchor Here`** + manual `Offset (s)`). Legacy `.mpg`/`.avi` files can be converted to `.mp4`/`.webm` with [HandBrake](https://handbrake.fr/downloads.php).
 - **Browser Cache & Fresh Sessions**: On every page reload, the viewer starts with a fresh annotation slate (never resurrecting old imported HFO/CSV layers). Binary EDF overview pyramids are cached in a bounded IndexedDB store (max 50 MB / 10 files / 7-day TTL, keyed by SHA-256 content fingerprint) and can be inspected or cleared anytime via **`?` → Local Browser Cache**.
 
 ---
