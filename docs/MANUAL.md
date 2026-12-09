@@ -84,14 +84,14 @@ You can open recordings using either the **📂 Open File** button in the top-le
 
 | Format | File Extensions | Drag-and-Drop Action | Description |
 | :--- | :--- | :--- | :--- |
-| **EDF / EDF+** | `.edf`, `.rec`, `.EDF`, `.REC` | Drop single file | Standard European Data Format continuous and discontinuous recordings. |
-| **Neuralynx / Persyst NCS** | `*.ncs`, `*.NCS` | Drop single file or multi-select batch | Continuously sampled single-channel files (e.g. `CSC1.ncs`, `CSC2.ncs`). Multiple dropped files are assembled into a synchronized multi-channel montage. |
-| **Persyst Layout** | `.lay` + `.dat` | Multi-select and drop both files together | Human-readable INI layout metadata (`.lay`) paired with raw multiplexed binary waveform samples (`.dat`). |
-| **ADInstruments LabChart** | `.adicht`, `.ADICHT` | Drop single file | Proprietary PowerLab multi-channel compound document recordings. |
+| **EDF / EDF+** | `.edf`, `.rec`, `.EDF`, `.REC` | Drop single file | Standard European Data Format continuous and discontinuous recordings (with embedded TAL annotations). |
+| **Neuralynx / Persyst NCS** | `*.ncs`, `*.NCS` (+ optional `.lay`) | Drop single file or multi-select batch | Continuously sampled single-channel files. Multi-segment auto-splits (e.g. 4-hour chunks `CA3D.ncs`, `CA3D_0001.ncs`, `CA3D_0002.ncs`) are automatically stitched chronologically into continuous channels. Companion Persyst `.lay` files dropped alongside (or afterward) automatically import `[Comments]`. |
+| **Persyst Layout** | `.lay` + `.dat` | Multi-select and drop both files together | Human-readable INI layout metadata (`.lay`, including `[Events]` and `[Comments]`) paired with raw multiplexed binary waveform samples (`.dat`). |
+| **ADInstruments LabChart** | `.adicht`, `.ADICHT` | Drop single file | Native PowerLab/LabChart compound file decoder (supports PackBits + bit-plane + delta compression) with automatic import of all embedded LabChart comments. |
 | **Annotations / Reports** | `.txt`, `.csv`, `.tsv` | Drop onto active recording | HFOapp detection reports, Spike2 event files, or standard CSV annotations. |
 
 > [!TIP]
-> Once opened, the top metadata pill displays the file name, total recording duration (`HH:MM:SS`), primary sampling rate ($f_s$), and total channel count.
+> While opening large files or scanning comments, a **progress bar** appears below the top toolbar (and inside the Comments sidebar). Once opened, the top metadata pill displays the file name, total recording duration (`HH:MM:SS`), primary sampling rate ($f_s$), and total channel count.
 
 ---
 
@@ -222,6 +222,14 @@ You can import detection reports produced by **HFOapp** or automated detection a
 - Click **`📊 HFO Quantitative Summary`** to inspect a channel-by-channel breakdown table reporting ripple, fast ripple, and spike counts along with cumulative durations.
 
 ![HFO Summary Modal](images/hfo_summary_modal.png)
+
+#### Exporting Annotations & Cropped EDF+ Clips
+- **CSV Export (`⬇ CSV`)**: Downloads all current annotations as an RFC-4180 `.annotations.csv` file (`onset_s,duration_s,label,channel,note`) for Python, MATLAB, R, or Excel.
+- **Persyst Sidecar Export (`⬇ .lay`)**: Downloads a Persyst-compatible `.lay` file (`[FileInfo]` + `[Comments]` with Windows CRLF endings) ready to place alongside Neuralynx `.ncs` or Persyst `.dat` files so comments added in EDF Viewer appear directly in Persyst.
+- **Export Clip as EDF+ (`✂️ Export EDF+` in the top toolbar)**: Crops any time window `[start, end]` (Current View, ±30 s, ±2.5 min, Full recording, or custom seconds) from **any** loaded format (`.edf`, `.adicht`, stitched `.ncs`, `.lay/.dat`) into a standards-compliant **EDF+C** binary file:
+  - Supports exporting either the **visible montage channels** (including bipolar derivations and optionally baked digital filters) or **all raw channels**.
+  - Embeds all comments/annotations falling inside `[start, end]` into the standard `EDF Annotations` TAL channel, automatically shifted to clip-relative timestamps (`onset - start`).
+- **Browser Cache & Fresh Sessions**: On every page reload, the viewer starts with a fresh annotation slate (never resurrecting old imported HFO/CSV layers). Binary EDF overview pyramids are cached in a bounded IndexedDB store (max 50 MB / 10 files / 7-day TTL, keyed by SHA-256 content fingerprint) and can be inspected or cleared anytime via **`?` → Local Browser Cache**.
 
 ---
 
@@ -379,28 +387,33 @@ web/src/lib/engine/
 ├── protocol.ts              <-- Typed Web Worker message protocol
 ├── types.ts                 <-- Signal, header & view interfaces
 └── readers/
-    ├── NcsReader.ts         <-- Neuralynx / Persyst NCS binary parser
-    ├── PersystLayReader.ts  <-- Persyst .lay (INI) + .dat reader
-    └── AdichtReader.ts      <-- ADInstruments Compound File reader
+    ├── NcsReader.ts         <-- Neuralynx / Persyst NCS binary parser + multi-segment stitcher
+    ├── PersystLayReader.ts  <-- Persyst .lay (INI + [Comments] import/export) + .dat reader
+    ├── AdichtReader.ts      <-- ADInstruments Compound File + PackBits/bit-plane decoder + comments
+    └── ../edfWriter.ts      <-- Standards-compliant EDF+C binary writer (with TAL annotations)
 ```
 
-#### Reader Specifications
+#### Reader & Writer Specifications
 
 1. **`NcsReader.ts` (Neuralynx / Persyst `*.ncs`)**:
-   - Header: Exactly 16,384 bytes ASCII text. Parses `-SamplingFrequency`, `-ADBitVolts`, and channel labels.
-   - Records: Contiguous 1,044-byte binary records. Each packet holds an 8-byte microsecond timestamp, hardware channel info, and 512 signed 16-bit integers (`int16`).
-   - Slicing: $O(1)$ random access:
-     $$\text{Record } r = \left\lfloor \frac{t \cdot f_s}{512} \right\rfloor, \quad \text{Byte Offset} = 16384 + r \times 1044$$
+   - Header: 16,384 bytes ASCII text (`-SamplingFrequency`, `-ADBitVolts`, `-AcqEntName`, `-TimeCreated`).
+   - Records: Contiguous 1,044-byte binary records (8-byte microsecond timestamp + hardware channel info + 512 signed `int16` samples).
+   - **Automatic Chronological Stitching (`stitchNcsChannels`)**: Groups auto-split segments sharing the same canonical channel name (e.g., `CA3D.ncs`, `CA3D_0001.ncs`, `CA3D_0002.ncs`), sorts them by 64-bit microsecond record timestamps, and presents a single continuous channel per electrode while keeping simultaneous distinct subjects separate.
    - Calibration: $\text{Sample}_{\mu\text{V}} = \text{raw}_{\text{int16}} \times \text{ADBitVolts} \times 10^6$.
 
 2. **`PersystLayReader.ts` (Persyst `.lay` + `.dat`)**:
-   - Header: INI configuration text (`[FileInfo]`, `[Patient]`, `[ChannelMap]`, `[Calibration]`, `[Events]`).
-   - Waveform Formats: Supports `WaveformFormat=0` (16-bit integer, 2 bytes/sample), `WaveformFormat=1` (32-bit integer, 4 bytes/sample), and `WaveformFormat=2` (32-bit float, 4 bytes/sample).
-   - Slicing: Computes frame size $B_{\text{frame}} = N_{\text{channels}} \times B_{\text{sample}}$. Directly slices interleaved blocks and converts to $\mu\text{V}$ via channel calibration multipliers.
+   - Header & Comments: Parses `[FileInfo]`, `[Patient]`, `[ChannelMap]`, `[Calibration]`, `[Events]`, and `[Comments]` (`parsePersystAnnotations`, also automatically invoked for companion `.lay` files dropped alongside `.ncs` sessions).
+   - Export: `exportPersystLay()` writes CRLF-terminated `[FileInfo]` + `[Comments]` sidecar `.lay` files compatible with Persyst.
+   - Waveform Formats: Supports `WaveformFormat=0` (`int16`), `WaveformFormat=1` (`int32`), and `WaveformFormat=2` (`float32`).
 
 3. **`AdichtReader.ts` (ADInstruments LabChart `.adicht`)**:
-   - Header: Verifies the UTF-16LE signature `"ADInstruments Compound File"`.
-   - Traversal: Reads the cluster map table and directory tree entries to locate sample streams (`blocks_0`) and channel metadata, mapping continuous and multi-block records into the unified viewer.
+   - Container: Parses the 512-byte `"ADInstruments Compound File"` header, doubly-linked cluster map, and `ADIRootStorage` directory tree.
+   - `Map` Stream: Extracts all records, block tables, **embedded LabChart comments** (with block/tick timestamps and channel tags), `CArchive`-referenced `Units` objects (LSB/slope/offset/unit conversion to $\mu\text{V}$), $O(1)$ per-block byte offsets into `Blocks_0`, and channel titles.
+   - `Blocks_0` Decompressor: Decodes ADInstruments modified PackBits (`k=128` $\rightarrow$ 129 repeats) + 17-plane delta `int16` and 32-plane word-reversed delta `float32` sub-blocks (plus unpacked arrays) with an LRU sub-block cache.
+
+4. **`edfWriter.ts` & `idbCache.ts` (EDF+C Export & Bounded IndexedDB Cache)**:
+   - `encodeEdfPlus()` writes 1-second EDF+C data records with per-channel optimal 16-bit scaling and a standard `EDF Annotations` TAL signal (`+onset[\x15duration]\x14text\x14\x00`), exposed via `UniversalEngine.exportEdf()` and the `export_edf` Web Worker RPC.
+   - `web/src/lib/storage/idbCache.ts` manages the unified `edf-viewer` v3 IndexedDB schema with SHA-256 content-fingerprinted keys (`computeFilesFingerprint`) and bounded LRU+TTL eviction (`OVERVIEW_MAX_BYTES = 50 MB`, `OVERVIEW_MAX_ENTRIES = 10`, `7-day TTL`).
 
 ---
 

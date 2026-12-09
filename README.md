@@ -59,7 +59,9 @@ All screenshots below were captured directly from the live application using the
 - **Time-Frequency Spectrogram (STFT)**: Instant single-channel spectrogram with Hann windowing, customizable frequency range (e.g. 0–500 Hz for rodent HFOs / ripples, or full Nyquist), FFT size (256, 512, 1024), and hover inspection.
 - **Zero-Phase Digital Filtering**: Causal & anti-causal Butterworth filters (High-pass, Low-pass, Band-pass) and 50/60 Hz Notch filters evaluated via Second-Order Sections (SOS) matching `scipy.signal` within $10^{-15}$.
 - **Flexible Montages & Derivations**: Channel visibility toggling, amplitude re-scaling, polarity inversion, bipolar re-referencing ($V_a - V_b$), and exportable JSON montage presets.
-- **Non-Blocking Annotation Suite**: Click-and-drag or single-click point marking without interruption, quick presets (Seizure, Spike, Artifact, Sleep, etc.), bidirectional navigation (`N`/`P`), and full CSV import/export.
+- **Multi-Format Native Support & EDF+ Clip Export**: Opens **EDF/EDF+** (`.edf`, `.rec`), **ADInstruments LabChart** (`.adicht`, including compressed channels & embedded comments), **Neuralynx / Persyst** (`*.ncs` with automatic 4-hour segment stitching + companion `.lay` comments), and **Persyst** (`.lay` + `.dat`). Export any selected clip or full recording from any format into a standards-compliant **EDF+C** file with embedded TAL annotations via **`✂️ Export EDF+`**.
+- **Bounded Smart Cache**: Content-fingerprinted IndexedDB overview cache (50 MB / 10 files / 7-day LRU+TTL) with manual **Clear Cache** controls in `?` and a fresh annotation slate on every page reload.
+- **Non-Blocking Annotation Suite**: Click-and-drag or single-click point marking without interruption, quick presets (Seizure, Spike, Artifact, Sleep, etc.), bidirectional navigation (`N`/`P`), scrollable comment sidebar with count indicators, and **CSV (`⬇ CSV`) + Persyst (`⬇ .lay`)** export.
 - **HFOapp & Detector Clone Integration**: Direct drag-and-drop or file import of HFOapp `.txt` and `_summary.txt` reports. Individual layer visibility toggles (`👁️`/`🚫`), customizable layer colors, and cross-detector side-by-side comparison analytics.
 - **Total Data Privacy**: 100% of the computations, signal processing, and rendering occur locally inside the browser. No telemetry or file transmission ever takes place.
 
@@ -175,8 +177,9 @@ The matrix is rasterized to an offscreen image and mapped via the **Viridis** co
 - **Quick Presets**: Press number keys `1` through `9` to select preset labels (e.g., `1` for Seizure, `2` for Spike, `3` for Artifact).
 - **Duration Marking**: Hold `Shift` and drag across any region on the canvas.
 - **Point Marking**: Hold `Shift` and click at any point on the trace.
-- **Browse Events**: Open the Annotations sidebar (`A`) or jump sequentially using `N` (Next) and `P` (Previous).
-- **CSV Export**: Click **⬇ Export CSV** in the annotations panel to export your event log.
+- **Browse Events**: Open the Comments sidebar (`A`) or jump sequentially using `N` (Next) and `P` (Previous).
+- **CSV & Persyst `.lay` Export**: Click **⬇ CSV** to export an RFC-4180 CSV log, or **⬇ .lay** to export a Persyst-compatible `.lay` sidecar file for Neuralynx/Persyst folders.
+- **Export Clip as EDF+**: Click **✂️ Export EDF+** in the top toolbar to crop any time range (from `.edf`, `.adicht`, stitched `.ncs`, or `.lay/.dat`) into a standalone **EDF+C** file with all annotations in that range embedded and shifted to clip start.
 
 ### Step 7: Importing HFOapp Reports & Comparing Detector Runs
 1. **Importing Reports**:
