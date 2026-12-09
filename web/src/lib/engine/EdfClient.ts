@@ -1,6 +1,7 @@
 import type {
   Annotation,
   EdfHeaderInfo,
+  ExportEdfRequest,
   ScanProgress,
   SpectrogramRequest,
   SpectrogramResult,
@@ -9,6 +10,7 @@ import type {
 } from './types.js';
 import type {
   CloseRequestMsg,
+  ExportEdfRequestMsg,
   OpenRequestMsg,
   PrefetchRequestMsg,
   ScanRequestMsg,
@@ -88,6 +90,19 @@ export class EdfClient {
             p.reject(new Error(msg.error));
           } else {
             p.resolve(msg.result!);
+          }
+        }
+        break;
+      }
+
+      case 'export_edf_result': {
+        const p = this.pending.get(msg.id);
+        if (p) {
+          this.pending.delete(msg.id);
+          if (msg.error) {
+            p.reject(new Error(msg.error));
+          } else {
+            p.resolve(msg.bytes!);
           }
         }
         break;
@@ -180,6 +195,20 @@ export class EdfClient {
     const msg: SpectrogramRequestMsg = { id, type: 'spectrogram', req: plainReq };
 
     return new Promise<SpectrogramResult>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.worker.postMessage(msg);
+    });
+  }
+
+  /**
+   * Exports a selected time slice [t0, t1] as a standards-compliant EDF+ binary file.
+   */
+  async exportEdf(req: ExportEdfRequest): Promise<Uint8Array> {
+    const id = this.nextId++;
+    const plainReq: ExportEdfRequest = JSON.parse(JSON.stringify(req));
+    const msg: ExportEdfRequestMsg = { id, type: 'export_edf', req: plainReq };
+
+    return new Promise<Uint8Array>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.worker.postMessage(msg);
     });

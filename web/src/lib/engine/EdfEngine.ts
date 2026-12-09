@@ -373,6 +373,19 @@ export class EdfEngine {
   }
 
   /**
+   * Decodes exact calibrated raw (or bipolar/filtered) samples over [t0, t1] for export.
+   */
+  async getRawSamples(chReq: ChannelReq, t0: number, t1: number): Promise<Float32Array> {
+    if (!this.header || !this.reader) {
+      throw new Error('EdfEngine is not open.');
+    }
+    const sigA = this.header.signals[chReq.a];
+    if (!sigA) throw new Error(`Signal ${chReq.a} not found`);
+    const res = await this.renderRawChannel(chReq, sigA, sigA.sample_rate, t0, t1);
+    return res.values;
+  }
+
+  /**
    * Renders raw samples for a channel over [t0, t1].
    * Handles edge clipping (padding with NaN) and filter padding.
    */

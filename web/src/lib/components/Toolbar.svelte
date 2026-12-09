@@ -37,6 +37,7 @@
     onToggleTheme: () => void;
     onToggleSidebar: () => void;
     onToggleAnnotationSidebar?: () => void;
+    onOpenExportEdf?: () => void;
     onOpenShortcuts: () => void;
   }
 
@@ -71,6 +72,7 @@
     onToggleTheme,
     onToggleSidebar,
     onToggleAnnotationSidebar,
+    onOpenExportEdf,
     onOpenShortcuts,
   }: Props = $props();
 
@@ -161,6 +163,16 @@
     >
       <span class="btn-icon">📂</span> Open File
     </button>
+
+    {#if header && onOpenExportEdf}
+      <button
+        class="toolbar-btn"
+        onclick={onOpenExportEdf}
+        title="Export selected time clip or full recording as EDF+ (with embedded comments)"
+      >
+        <span class="btn-icon">✂️</span> Export EDF+
+      </button>
+    {/if}
 
     <!-- File info metadata pill -->
     {#if header}

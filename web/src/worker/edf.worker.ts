@@ -227,6 +227,39 @@ self.onmessage = async (e: MessageEvent<WorkerInMessage>) => {
       break;
     }
 
+    case 'export_edf': {
+      const reqId = msg.id;
+      if (!engine) {
+        const res: WorkerOutMessage = {
+          id: reqId,
+          type: 'export_edf_result',
+          error: 'No recording opened',
+        };
+        self.postMessage(res);
+        return;
+      }
+
+      try {
+        const bytes = await engine.exportEdf(msg.req);
+        const transferables: ArrayBuffer[] =
+          bytes.buffer instanceof ArrayBuffer ? [bytes.buffer] : [];
+        const res: WorkerOutMessage = {
+          id: reqId,
+          type: 'export_edf_result',
+          bytes,
+        };
+        self.postMessage(res, { transfer: transferables });
+      } catch (err) {
+        const res: WorkerOutMessage = {
+          id: reqId,
+          type: 'export_edf_result',
+          error: String(err),
+        };
+        self.postMessage(res);
+      }
+      break;
+    }
+
     case 'prefetch': {
       if (engine) {
         engine.prefetch(msg.t0, msg.t1).catch(() => {});

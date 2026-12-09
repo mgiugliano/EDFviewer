@@ -204,3 +204,25 @@ export interface EdfEngineOptions {
   /** Target block size in bytes for LRU cache chunking (default: 2 MB) */
   targetBlockBytes?: number;
 }
+
+/**
+ * Channel specification for EDF+ clip export.
+ */
+export interface ExportEdfChannelSpec {
+  label: string;
+  unit?: string;
+  a: number;
+  b?: number;
+  filter?: FilterSpecJson;
+}
+
+/**
+ * Request to export a time slice [t0, t1] as a standards-compliant EDF+ binary file.
+ */
+export interface ExportEdfRequest {
+  t0: number;
+  t1: number;
+  channels: ExportEdfChannelSpec[];
+  annotations: Annotation[];
+  includeAnnotations?: boolean;
+}

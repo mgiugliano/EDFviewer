@@ -1,6 +1,7 @@
 import type {
   Annotation,
   EdfHeaderInfo,
+  ExportEdfRequest,
   ScanProgress,
   SpectrogramRequest,
   SpectrogramResult,
@@ -47,10 +48,17 @@ export interface SpectrogramRequestMsg {
   req: SpectrogramRequest;
 }
 
+export interface ExportEdfRequestMsg {
+  id: number;
+  type: 'export_edf';
+  req: ExportEdfRequest;
+}
+
 export type WorkerInMessage =
   | OpenRequestMsg
   | ViewRequestMsg
   | SpectrogramRequestMsg
+  | ExportEdfRequestMsg
   | PrefetchRequestMsg
   | ScanRequestMsg
   | CancelScanRequestMsg
@@ -80,6 +88,13 @@ export interface SpectrogramResponseMsg {
   error?: string;
 }
 
+export interface ExportEdfResponseMsg {
+  id: number;
+  type: 'export_edf_result';
+  bytes?: Uint8Array;
+  error?: string;
+}
+
 export interface ProgressMsg {
   type: 'progress';
   progress: ScanProgress;
@@ -106,6 +121,7 @@ export type WorkerOutMessage =
   | OpenResponseMsg
   | ViewResponseMsg
   | SpectrogramResponseMsg
+  | ExportEdfResponseMsg
   | ProgressMsg
   | AnnotationsMsg
   | CloseResponseMsg

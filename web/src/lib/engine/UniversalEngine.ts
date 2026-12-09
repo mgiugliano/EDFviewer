@@ -5,6 +5,7 @@ import type {
   ChannelReq,
   ChannelViewResult,
   EdfHeaderInfo,
+  ExportEdfRequest,
   ScanProgress,
   SpectrogramRequest,
   SpectrogramResult,
@@ -13,6 +14,7 @@ import type {
   WasmModule,
 } from './types.js';
 import { EdfEngine } from './EdfEngine.js';
+import { encodeEdfPlus, type EdfExportChannelData } from './edfWriter.js';
 import {
   buildNcsHeaderInfo,
   parseNcsSegment,
@@ -220,6 +222,87 @@ export class UniversalEngine {
     const parsed = JSON.parse(jsonStr) as SpectrogramResult;
     parsed.power_db = new Float32Array(parsed.power_db);
     return parsed;
+  }
+
+  /**
+   * Exports a selected time slice [t0, t1] from ANY supported recording format
+   * (.edf, .adicht, stitched .ncs, .lay/.dat) as a standards-compliant EDF+C binary file,
+   * shifting any annotations inside [t0, t1] to clip-relative timestamps.
+   */
+  async exportEdf(req: ExportEdfRequest): Promise<Uint8Array> {
+    if (!this.header) {
+      throw new Error('UniversalEngine is not open.');
+    }
+
+    const dur = this.header.duration_seconds;
+    const t0 = Math.max(0, Math.min(dur, req.t0));
+    const t1 = Math.max(t0, Math.min(dur, req.t1));
+    if (t1 <= t0) {
+      throw new Error('Export time window must have end > start.');
+    }
+    if (req.channels.length === 0) {
+      throw new Error('Select at least one channel to export.');
+    }
+
+    const channelPayloads: EdfExportChannelData[] = [];
+    for (const ch of req.channels) {
+      const sigA = this.header.signals[ch.a];
+      if (!sigA) continue;
+      const fs = sigA.sample_rate;
+      const chReq: ChannelReq = { a: ch.a, b: ch.b, filter: ch.filter };
+
+      let samples: Float32Array;
+      if (this.format === 'edf' && this.edfEngine) {
+        samples = await this.edfEngine.getRawSamples(chReq, t0, t1);
+      } else {
+        samples = await this.decodeRawChannelSamples(chReq, fs, t0, t1);
+      }
+
+      channelPayloads.push({
+        label: ch.label || sigA.label,
+        transducer: sigA.transducer,
+        unit: ch.unit || sigA.phys_dim || 'uV',
+        prefilter: sigA.prefilter,
+        sampleRate: fs,
+        samples,
+      });
+    }
+
+    // Shift annotations falling inside [t0, t1] to clip-relative time [0, t1 - t0]
+    const clipDuration = t1 - t0;
+    const shiftedAnnotations: Annotation[] = [];
+    if (req.includeAnnotations !== false && req.annotations) {
+      for (const ann of req.annotations) {
+        if (ann.onset >= t0 && ann.onset <= t1) {
+          const relOnset = Math.max(0, ann.onset - t0);
+          const relDur =
+            ann.duration && ann.duration > 0
+              ? Math.min(ann.duration, Math.max(0, clipDuration - relOnset))
+              : null;
+          shiftedAnnotations.push({
+            onset: relOnset,
+            duration: relDur,
+            text: ann.text,
+          });
+        }
+      }
+    }
+
+    // Compute clip start Date shifted by +t0 seconds if recording start_iso is known
+    let clipStartDate: Date | undefined;
+    if (this.header.start_iso) {
+      const base = new Date(this.header.start_iso);
+      if (!isNaN(base.getTime())) {
+        clipStartDate = new Date(base.getTime() + Math.round(t0 * 1000));
+      }
+    }
+
+    return encodeEdfPlus(channelPayloads, {
+      patient: this.header.patient,
+      startDate: clipStartDate,
+      annotations: shiftedAnnotations,
+      includeAnnotations: req.includeAnnotations !== false,
+    });
   }
 
   /**

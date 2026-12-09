@@ -5,6 +5,7 @@
   import type {
     EdfHeaderInfo,
     EdfSignalInfo,
+    ExportEdfChannelSpec,
     FilterSpecJson,
     ScanProgress,
     SpectrogramResult,
@@ -45,6 +46,7 @@
   import AddDerivationModal from './lib/components/AddDerivationModal.svelte';
   import PresetNameModal from './lib/components/PresetNameModal.svelte';
   import EditAnnotationModal from './lib/components/EditAnnotationModal.svelte';
+  import ExportEdfModal from './lib/components/ExportEdfModal.svelte';
 
   // Annotations
   import {
@@ -122,6 +124,9 @@
   let showShortcutsModal = $state<boolean>(false);
   let showAddDerivationModal = $state<boolean>(false);
   let showPresetNameModal = $state<boolean>(false);
+  let showExportEdfModal = $state<boolean>(false);
+  let isExportingEdf = $state<boolean>(false);
+  let exportEdfError = $state<string | null>(null);
 
   // Annotations State
   let annotations = $state<ViewerAnnotation[]>([]);
@@ -471,6 +476,55 @@
     const curEnd = tStart + pageDurationSec;
     fetchTraces(curStart, curEnd, montage.channels);
     viewportRef?.forceRedraw();
+  }
+
+  async function handleExportEdf(params: {
+    t0: number;
+    t1: number;
+    channels: ExportEdfChannelSpec[];
+    includeAnnotations: boolean;
+    outputFileName: string;
+  }) {
+    if (!edfClient || !header) return;
+    isExportingEdf = true;
+    exportEdfError = null;
+    try {
+      const engineAnns = visibleAnnotations.map((a) => {
+        let text = (a.label || 'Event').trim();
+        if (a.note && a.note.trim() && a.note.trim() !== text) {
+          text = `${text} - ${a.note.trim()}`;
+        }
+        if (a.channel && a.channel !== 'ALL' && !text.includes(a.channel)) {
+          text = `[${a.channel}] ${text}`;
+        }
+        return {
+          onset: a.onset,
+          duration: a.duration > 0 ? a.duration : null,
+          text,
+        };
+      });
+
+      const bytes = await edfClient.exportEdf({
+        t0: params.t0,
+        t1: params.t1,
+        channels: params.channels,
+        annotations: engineAnns,
+        includeAnnotations: params.includeAnnotations,
+      });
+
+      const blob = new Blob([bytes.slice().buffer], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = params.outputFileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      showExportEdfModal = false;
+    } catch (err: any) {
+      exportEdfError = err?.message || String(err);
+    } finally {
+      isExportingEdf = false;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1143,6 +1197,10 @@
     onToggleSidebar={() => (isSidebarOpen = !isSidebarOpen)}
     onToggleAnnotationSidebar={() =>
       (isAnnotationSidebarOpen = !isAnnotationSidebarOpen)}
+    onOpenExportEdf={() => {
+      exportEdfError = null;
+      showExportEdfModal = true;
+    }}
     onOpenShortcuts={() => (showShortcutsModal = true)}
   />
 
@@ -1381,6 +1439,24 @@
     isOpen={showHfoSummaryModal}
     reports={hfoReports}
     onClose={() => (showHfoSummaryModal = false)}
+  />
+
+  <!-- Export Clip as EDF+ Modal -->
+  <ExportEdfModal
+    isOpen={showExportEdfModal}
+    {header}
+    {fileName}
+    {montage}
+    {tStart}
+    {tEnd}
+    {duration}
+    annotations={visibleAnnotations}
+    isExporting={isExportingEdf}
+    errorMessage={exportEdfError}
+    onExport={handleExportEdf}
+    onClose={() => {
+      if (!isExportingEdf) showExportEdfModal = false;
+    }}
   />
 </div>
 
