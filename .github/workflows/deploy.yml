@@ -56,6 +56,13 @@ jobs:
         working-directory: web
         run: npm run build
 
+      - name: Copy interactive tutorial deck into Pages output
+        run: |
+          mkdir -p web/dist/tutorial
+          cp docs/tutorial_deck.html web/dist/tutorial/index.html
+          cp -r docs/tutorial_images web/dist/tutorial/tutorial_images
+          cp -r docs/images web/dist/tutorial/images
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 

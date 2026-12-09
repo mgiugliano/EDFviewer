@@ -17,7 +17,7 @@ Multi-gigabyte recordings load seamlessly as if they were tiny files: data chunk
 **Live Application**: [https://blog.giugliano.info/EDFviewer/](https://blog.giugliano.info/EDFviewer/)  
 *(Alternative mirror: [https://mgiugliano.github.io/EDFviewer/](https://mgiugliano.github.io/EDFviewer/))*  
 📖 **Comprehensive Operator Manual & Technical Guide**: [docs/MANUAL.md](docs/MANUAL.md)  
-🎞️ **Interactive Feature Showcase & Tutorial Slide Deck**: [docs/tutorial_deck.html](docs/tutorial_deck.html) *(12 slides with high-DPI screenshots & toggleable voiceover script)*
+🎞️ **Interactive Feature Showcase & Tutorial Slide Deck**: [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/) *(12 live slides with high-DPI screenshots & toggleable voiceover script)*
 
 ---
 
