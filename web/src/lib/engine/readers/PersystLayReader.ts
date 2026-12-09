@@ -87,6 +87,74 @@ export async function parsePersystAnnotations(layFile: BlobLike): Promise<Annota
   return annotations;
 }
 
+export interface PersystExportAnnotation {
+  onset: number;
+  duration?: number | null;
+  label: string;
+  channel?: string;
+  note?: string;
+}
+
+/**
+ * Exports viewer annotations as a Persyst-compatible `.lay` file (`[FileInfo]` + `[Comments]`)
+ * with Windows CRLF (`\r\n`) line endings so comments can be opened directly in Persyst
+ * alongside Neuralynx `.ncs` or Persyst `.dat` recordings.
+ */
+export function exportPersystLay(
+  annotations: PersystExportAnnotation[],
+  recordingFileName?: string,
+  mainsFrequencyHz: number = 50
+): string {
+  // Strip UI multi-file suffix like " (+13 files)" if present
+  const cleanFile = (recordingFileName || 'recording.ncs')
+    .replace(/\s*\(\+\d+\s+files?\)\s*$/i, '')
+    .trim();
+
+  const lower = cleanFile.toLowerCase();
+  let fileType = 'Neuralynx';
+  if (lower.endsWith('.edf') || lower.endsWith('.rec')) {
+    fileType = 'EDF';
+  } else if (lower.endsWith('.dat') || lower.endsWith('.lay')) {
+    fileType = 'Persyst';
+  } else if (lower.endsWith('.adicht')) {
+    fileType = 'LabChart';
+  }
+
+  const sorted = [...annotations].sort((a, b) => a.onset - b.onset);
+
+  const lines: string[] = [
+    '[FileInfo]',
+    `File=${cleanFile}`,
+    `FileType=${fileType}`,
+    `MainsFrequency=${mainsFrequencyHz}`,
+    '',
+    '[Comments]',
+  ];
+
+  for (const ann of sorted) {
+    const onset = Number.isFinite(ann.onset) ? Math.max(0, ann.onset) : 0;
+    const dur =
+      ann.duration !== undefined && ann.duration !== null && Number.isFinite(ann.duration)
+        ? Math.max(0, ann.duration)
+        : 0;
+
+    let text = (ann.label || 'Event').replace(/[\r\n]+/g, ' ').trim();
+    if (ann.note && ann.note.trim()) {
+      const cleanNote = ann.note.replace(/[\r\n]+/g, ' ').trim();
+      if (cleanNote !== text) {
+        text = `${text} - ${cleanNote}`;
+      }
+    }
+    if (ann.channel && ann.channel !== 'ALL' && !text.includes(ann.channel)) {
+      text = `${text} (${ann.channel})`;
+    }
+
+    lines.push(`${onset.toFixed(6)},${dur.toFixed(6)},0,65536,${text}`);
+  }
+
+  return lines.join('\r\n') + '\r\n';
+}
+
 /**
  * Parses a Persyst .lay header text file and pairs it with the binary .dat file.
  */

@@ -9,7 +9,12 @@ import {
   buildNcsHeaderInfo,
   readNcsChannelSlice,
 } from './NcsReader.js';
-import { parsePersystLay, parsePersystAnnotations, readPersystChannelSlice } from './PersystLayReader.js';
+import {
+  parsePersystLay,
+  parsePersystAnnotations,
+  exportPersystLay,
+  readPersystChannelSlice,
+} from './PersystLayReader.js';
 import { isAdichtFile, parseAdicht, readAdichtChannelSlice } from './AdichtReader.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -230,6 +235,35 @@ MainsFrequency=50
     expect(annots[0].onset).toBeCloseTo(1229.038611, 4);
     expect(annots[0].text).toBe('Spike train start (35.1)');
     expect(annots[1].onset).toBeCloseTo(2851.402236, 4);
+  });
+
+  it('exports annotations to Persyst .lay format and round-trips cleanly', async () => {
+    const layStr = exportPersystLay(
+      [
+        { onset: 2851.402236, duration: 0, label: 'Tonic Clonic Seizure start (35.7)' },
+        {
+          onset: 1229.038611,
+          duration: 5.5,
+          label: 'Spike train',
+          channel: '35.1 CA3D',
+          note: 'burst\nline2',
+        },
+      ],
+      '35.1 CA3D.ncs (+13 files)'
+    );
+
+    expect(layStr).toContain('[FileInfo]\r\nFile=35.1 CA3D.ncs\r\nFileType=Neuralynx\r\nMainsFrequency=50\r\n');
+    expect(layStr).toContain('[Comments]\r\n');
+
+    // Round-trip through parsePersystAnnotations
+    const reparsed = await parsePersystAnnotations(new File([layStr], '35.1 CA3D.lay'));
+    expect(reparsed.length).toBe(2);
+    expect(reparsed[0].onset).toBeCloseTo(1229.038611, 5);
+    expect(reparsed[0].duration).toBeCloseTo(5.5, 5);
+    expect(reparsed[0].text).toBe('Spike train - burst line2 (35.1 CA3D)');
+    expect(reparsed[1].onset).toBeCloseTo(2851.402236, 5);
+    expect(reparsed[1].duration).toBeNull();
+    expect(reparsed[1].text).toBe('Tonic Clonic Seizure start (35.7)');
   });
 
   it.skipIf(!fs.existsSync(REAL_ADICHT_PATH))(

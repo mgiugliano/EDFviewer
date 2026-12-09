@@ -6,6 +6,7 @@
     type ViewerAnnotation,
     type AnnotationSet,
   } from '../annotations/index.js';
+  import { exportPersystLay } from '../engine/readers/PersystLayReader.js';
 
   interface Props {
     isOpen: boolean;
@@ -122,9 +123,27 @@
     const blob = new Blob([csvStr], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const baseName = fileName ? fileName.replace(/\.[^/.]+$/, '') : 'recording';
+    const cleanName = (fileName || 'recording').replace(/\s*\(\+\d+\s+files?\)\s*$/i, '').trim();
+    const baseName = cleanName.replace(/\.[^/.]+$/, '') || 'recording';
     a.href = url;
     a.download = `${baseName}.annotations.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleExportPersystLay() {
+    if (annotations.length === 0) {
+      alert('No annotations to export.');
+      return;
+    }
+    const layStr = exportPersystLay(annotations, fileName);
+    const blob = new Blob([layStr], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const cleanName = (fileName || 'recording').replace(/\s*\(\+\d+\s+files?\)\s*$/i, '').trim();
+    const baseName = cleanName.replace(/\.[^/.]+$/, '') || 'recording';
+    a.href = url;
+    a.download = `${baseName}.lay`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -360,6 +379,14 @@
         title="Export annotations to CSV file"
       >
         ⬇ CSV
+      </button>
+
+      <button
+        class="action-btn"
+        onclick={handleExportPersystLay}
+        title="Export comments as Persyst .lay file (place alongside .ncs / .dat files)"
+      >
+        ⬇ .lay
       </button>
 
       <button
@@ -761,6 +788,7 @@
   .actions-section {
     padding: 8px 12px;
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     border-bottom: 1px solid var(--border-color);
     flex-shrink: 0;
