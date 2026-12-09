@@ -19,7 +19,8 @@
 **ライブアプリ**: [https://blog.giugliano.info/EDFviewer/](https://blog.giugliano.info/EDFviewer/)  
 *(ミラー: [https://mgiugliano.github.io/EDFviewer/](https://mgiugliano.github.io/EDFviewer/))*  
 📖 **詳細マニュアル・技術ガイド**: [docs/MANUAL.md](docs/MANUAL.md)  
-🎞️ **インタラクティブ機能紹介・チュートリアル（全12スライド）**: [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)
+🎞️ **インタラクティブ機能紹介・チュートリアル（全12スライド）**: [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)  
+🎬 **ライブ操作デモ動画（YouTube）**: [https://youtu.be/Bm8mZxzBAwA](https://youtu.be/Bm8mZxzBAwA)
 
 ---
 

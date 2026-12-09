@@ -19,7 +19,8 @@ File da diversi gigabyte si aprono all'istante come piccoli documenti: i blocchi
 **Applicazione online**: [https://blog.giugliano.info/EDFviewer/](https://blog.giugliano.info/EDFviewer/)  
 *(Mirror alternativo: [https://mgiugliano.github.io/EDFviewer/](https://mgiugliano.github.io/EDFviewer/))*  
 📖 **Manuale operativo completo & guida tecnica**: [docs/MANUAL.md](docs/MANUAL.md)  
-🎞️ **Presentazione interattiva & tutorial (12 slide)**: [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)
+🎞️ **Presentazione interattiva & tutorial (12 slide)**: [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)  
+🎬 **Video dimostrativo interattivo (YouTube)**: [https://youtu.be/Bm8mZxzBAwA](https://youtu.be/Bm8mZxzBAwA)
 
 ---
 

@@ -19,7 +19,8 @@ Mehrere Gigabyte große Aufzeichnungen öffnen sich augenblicklich: Datenblöcke
 **Live-Anwendung**: [https://blog.giugliano.info/EDFviewer/](https://blog.giugliano.info/EDFviewer/)  
 *(Alternativer Mirror: [https://mgiugliano.github.io/EDFviewer/](https://mgiugliano.github.io/EDFviewer/))*  
 📖 **Umfassendes Benutzerhandbuch & Technik-Guide**: [docs/MANUAL.md](docs/MANUAL.md)  
-🎞️ **Interaktive Funktionspräsentation & Tutorial (12 Folien)**: [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)
+🎞️ **Interaktive Funktionspräsentation & Tutorial (12 Folien)**: [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)  
+🎬 **Interaktive Live-Video-Demo (YouTube)**: [https://youtu.be/Bm8mZxzBAwA](https://youtu.be/Bm8mZxzBAwA)
 
 ---
 

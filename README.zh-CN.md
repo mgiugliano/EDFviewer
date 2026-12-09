@@ -19,7 +19,8 @@
 **在线应用**：[https://blog.giugliano.info/EDFviewer/](https://blog.giugliano.info/EDFviewer/)  
 *(备用镜像：[https://mgiugliano.github.io/EDFviewer/](https://mgiugliano.github.io/EDFviewer/))*  
 📖 **完整用户手册与技术架构指南**：[docs/MANUAL.md](docs/MANUAL.md)  
-🎞️ **交互式功能展示与教程幻灯片（12 页）**：[https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)
+🎞️ **交互式功能展示与教程幻灯片（12 页）**：[https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)  
+🎬 **实时交互演示视频（YouTube）**：[https://youtu.be/Bm8mZxzBAwA](https://youtu.be/Bm8mZxzBAwA)
 
 ---
 

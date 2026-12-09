@@ -9,6 +9,8 @@
 
 **Live Application**: [https://blog.giugliano.info/EDFviewer/](https://blog.giugliano.info/EDFviewer/)  
 **Alternative Mirror**: [https://mgiugliano.github.io/EDFviewer/](https://mgiugliano.github.io/EDFviewer/)  
+🎞️ **Interactive Tutorial Slide Deck**: [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)  
+🎬 **Live Interactive Video Demo (YouTube)**: [https://youtu.be/Bm8mZxzBAwA](https://youtu.be/Bm8mZxzBAwA)  
 **Laboratory Attribution**: *Authored by Michele Giugliano and Olga Kryukova for Giulia Curia's Laboratory, November 2026 (version 0.2).*
 
 ---

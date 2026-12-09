@@ -19,7 +19,8 @@ Les enregistrements de plusieurs gigaoctets s'ouvrent instantanément comme de p
 **Application en ligne** : [https://blog.giugliano.info/EDFviewer/](https://blog.giugliano.info/EDFviewer/)  
 *(Miroir alternatif : [https://mgiugliano.github.io/EDFviewer/](https://mgiugliano.github.io/EDFviewer/))*  
 📖 **Manuel utilisateur complet & guide technique** : [docs/MANUAL.md](docs/MANUAL.md)  
-🎞️ **Présentation interactive & tutoriel (12 diapositives)** : [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)
+🎞️ **Présentation interactive & tutoriel (12 diapositives)** : [https://blog.giugliano.info/EDFviewer/tutorial/](https://blog.giugliano.info/EDFviewer/tutorial/)  
+🎬 **Démo vidéo interactive en direct (YouTube)** : [https://youtu.be/Bm8mZxzBAwA](https://youtu.be/Bm8mZxzBAwA)
 
 ---
 
