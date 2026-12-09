@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EDF &amp; Electrophysiology Viewer — Interactive Tutorial &amp; Feature Deck</title>
+  <style>
+    :root {
+      --bg-deep: #0b1120;
+      --bg-surface: #111827;
+      --bg-card: #1e293b;
+      --border: #334155;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-glow: rgba(59, 130, 246, 0.25);
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overflow: hidden;
+    }
+
+    /* Top Progress Bar */
+    .progress-track {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      z-index: 100;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #3b82f6, #38bdf8);
+      transition: width 0.25s ease;
+    }
+
+    /* Shell Layout */
+    .deck-shell {
+      display: flex;
+      width: 100vw;
+      height: 100vh;
+      padding-top: 4px;
+    }
+
+    /* Collapsible TOC Sidebar */
+    .toc-sidebar {
+      width: 270px;
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      transition: margin-left 0.25s ease;
+      z-index: 40;
+    }
+    .toc-sidebar.collapsed {
+      margin-left: -270px;
+    }
+    .toc-header {
+      padding: 16px 16px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toc-brand {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: #60a5fa;
+      text-transform: uppercase;
+    }
+    .toc-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .toc-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .toc-item:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-primary);
+    }
+    .toc-item.active {
+      background: rgba(59, 130, 246, 0.18);
+      border-color: rgba(59, 130, 246, 0.45);
+      color: #fff;
+      font-weight: 600;
+    }
+    .toc-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #60a5fa;
+      min-width: 20px;
+    }
+
+    /* Main Stage */
+    .stage-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      position: relative;
+    }
+
+    .slide-viewport {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 36px 16px;
+      overflow: hidden;
+    }
+
+    .slide {
+      display: none;
+      width: 100%;
+      max-width: 1280px;
+      height: 100%;
+      max-height: 760px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      padding: 32px 40px;
+      flex-direction: column;
+      overflow: hidden;
+      animation: fadeSlide 0.22s ease-out;
+    }
+    .slide.active {
+      display: flex;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .slide-kicker {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: #60a5fa;
+      margin-bottom: 6px;
+    }
+    .slide-title {
+      margin: 0 0 18px 0;
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.4px;
+      color: var(--text-primary);
+      line-height: 1.15;
+    }
+
+    /* Hero / Title Slide */
+    .slide.hero {
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      background: radial-gradient(circle at 50% 25%, rgba(59, 130, 246, 0.22), var(--bg-surface) 65%);
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.16);
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      color: #93c5fd;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      font-size: 48px;
+      font-weight: 900;
+      margin: 0 0 14px 0;
+      letter-spacing: -1px;
+      background: linear-gradient(135deg, #ffffff 30%, #93c5fd 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      font-size: 20px;
+      color: var(--text-secondary);
+      max-width: 780px;
+      line-height: 1.45;
+      margin: 0 0 28px 0;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 28px;
+    }
+    .pill {
+      padding: 6px 14px;
+      border-radius: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .hero-footer {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+    .hero-footer a {
+      color: #60a5fa;
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    /* Two-column Split Layout (Text + Screenshot) */
+    .split {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 0.95fr 1.45fr;
+      gap: 28px;
+      min-height: 0;
+      align-items: center;
+    }
+    .split.wide-text {
+      grid-template-columns: 1.15fr 1.25fr;
+    }
+    .text-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+      max-height: 100%;
+      padding-right: 4px;
+    }
+    .text-col p {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+    .feature-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .feature-list li {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+    .feature-list li strong {
+      color: var(--text-primary);
+    }
+    .feature-list li.green { border-left-color: var(--emerald); }
+    .feature-list li.amber { border-left-color: var(--amber); }
+    .feature-list li.rose  { border-left-color: var(--rose); }
+
+    .media-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      height: 100%;
+      gap: 8px;
+    }
+    .shot-frame {
+      width: 100%;
+      max-height: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      object-fit: contain;
+      cursor: zoom-in;
+      background: #090d16;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .shot-frame:hover {
+      border-color: var(--accent);
+      transform: scale(1.008);
+    }
+    .shot-caption {
+      font-size: 12px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+    .dual-shots {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      height: 100%;
+      justify-content: center;
+    }
+    .dual-shots .shot-frame {
+      max-height: 48%;
+    }
+
+    /* Stat / Architecture Cards Grid */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .stat-val {
+      font-size: 26px;
+      font-weight: 800;
+      color: #60a5fa;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin-bottom: 4px;
+    }
+    .stat-label {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    /* Shortcuts Table */
+    .kbd-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      flex: 1;
+      align-content: start;
+    }
+    .kbd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+    kbd {
+      background: #0f172a;
+      border: 1px solid #475569;
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: #93c5fd;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9em;
+      background: rgba(15, 23, 42, 0.75);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #93c5fd;
+    }
+
+    /* Speaker Notes Drawer */
+    .notes-drawer {
+      background: #0f172a;
+      border-top: 1px solid var(--border);
+      padding: 12px 24px;
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 145px;
+      overflow-y: auto;
+    }
+    .notes-drawer.open {
+      display: flex;
+    }
+    .notes-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--amber);
+    }
+    .notes-text {
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      margin: 0;
+    }
+
+    /* Bottom Control Bar */
+    .deck-controls {
+      height: 52px;
+      padding: 0 20px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .ctrl-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .nav-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .nav-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.18);
+    }
+    .nav-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .nav-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .slide-counter {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      color: var(--text-muted);
+      min-width: 64px;
+      text-align: center;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 94vh;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+    }
+  </style>
+</head>
+<body>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <div class="deck-shell">
+    <!-- Collapsible TOC Sidebar -->
+    <aside class="toc-sidebar" id="tocSidebar">
+      <div class="toc-header">
+        <span class="toc-brand">EDF Viewer · Tutorial</span>
+        <button class="nav-btn" onclick="toggleToc()" style="padding:2px 8px;">✕</button>
+      </div>
+      <div class="toc-list" id="tocList"></div>
+    </aside>
+
+    <!-- Main Presentation Stage -->
+    <div class="stage-wrap">
+      <div class="slide-viewport">
+
+        <!-- SLIDE 1: TITLE -->
+        <section class="slide hero active" data-title="Overview & Mission" data-notes="Welcome to EDF and Electrophysiology Viewer — an open, browser-based tool built at UNIMORE for G. Curia's lab. In this quick walkthrough, we will cover how to open multi-format recordings, filter and inspect high-frequency oscillations, manage comments, export clips to EDF+ or Persyst, and review synchronized behavioral videos — all 100% locally in your browser with zero installation.">
+          <div class="hero-badge">⚡ 100% Client-Side · Rust WebAssembly + WebGL2 · Zero Data Upload</div>
+          <h1>EDF &amp; Electrophysiology Viewer</h1>
+          <p class="hero-sub">
+            A fast, zero-install, multi-format browser application for inspecting, filtering, annotating,
+            cropping, and video-syncing long electrophysiology recordings from any computer or tablet.
+          </p>
+          <div class="pill-row">
+            <span class="pill">EDF / EDF+ (.edf, .rec)</span>
+            <span class="pill">LabChart (.adicht)</span>
+            <span class="pill">Neuralynx (*.ncs auto-stitched)</span>
+            <span class="pill">Persyst (.lay + .dat)</span>
+            <span class="pill">Synced Video (.mp4 / .webm / .mov)</span>
+          </div>
+          <div class="hero-footer">
+            Developed by <strong>M. Giugliano &amp; O. Kryukova</strong> for <strong>G. Curia's Lab</strong> (UNIMORE, Nov–Dec 2026)<br />
+            Live App: <a href="https://blog.giugliano.info/EDFviewer/" target="_blank">https://blog.giugliano.info/EDFviewer/</a>
+          </div>
+        </section>
+
+        <!-- SLIDE 2: WHY WE BUILT IT -->
+        <section class="slide" data-title="Why EDF Viewer?" data-notes="Traditional electrophysiology tools like Persyst or LabChart require paid licenses tied to one or two Windows workstations in the lab. You have to be physically in the lab and wait for the computer to be free. EDF Viewer eliminates that bottleneck: open any modern browser on macOS, Windows, Linux, or even an iPad, drop your recording directly onto the window, and work from anywhere while keeping 100% of your data private on your own disk.">
+          <div class="slide-kicker">01 · Motivation</div>
+          <h2 class="slide-title">Freedom from Single-Workstation Lab Licenses</h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>No License Bottlenecks:</strong> Review traces on your own laptop or tablet — at home, in the office, or in lab meetings — without queuing for a dedicated Windows workstation.</li>
+                <li class="green"><strong>100% Client-Side Privacy:</strong> Every byte is decoded and filtered locally via WebAssembly. Zero EEG data ever leaves your computer.</li>
+                <li class="amber"><strong>Read-Only Data Safety:</strong> Original raw files are never overwritten or corrupted; annotations and cropped clips are exported cleanly as separate files.</li>
+                <li><strong>One Unified Interface:</strong> Open EDF+, LabChart, Neuralynx, and Persyst recordings with the exact same keyboard shortcuts, filters, and tools.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="tutorial_images/01_launch.png" alt="EDF Viewer launch screen" />
+              <div class="shot-caption">Launch screen showing all 4 supported electrophysiology formats &amp; local-privacy guarantee (click image to zoom)</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 3: MULTI-FORMAT INGESTION -->
+        <section class="slide" data-title="Multi-Format Ingestion" data-notes="Opening files is effortless: click Open File or drag and drop directly onto the window. EDF Viewer natively decodes four major lab formats. For ADInstruments .adicht files, it unpacks the proprietary compressed binary container directly in the browser and extracts all channels and LabChart comments. For Neuralynx .ncs recordings split every 4 hours, select all files together and the viewer automatically stitches sequential segments chronologically into continuous channels — and if a companion .lay file is present, its Persyst comments are imported automatically too.">
+          <div class="slide-kicker">02 · Opening Recordings</div>
+          <h2 class="slide-title">Native Multi-Format Support &amp; Auto-Stitching</h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>ADInstruments LabChart (<code>.adicht</code>):</strong> Full native compound-file + PackBits/bit-plane decoder. Loads all recorded channels (calibrated in µV) plus all embedded LabChart comments.</li>
+                <li class="green"><strong>Neuralynx (<code>*.ncs</code>):</strong> Automatically groups 4-hour split segments (e.g. <code>CA3D.ncs</code>, <code>CA3D_0001.ncs</code>, …) by channel and stitches them chronologically into continuous traces.</li>
+                <li class="amber"><strong>Persyst (<code>.lay</code> + <code>.dat</code>):</strong> Imports interleaved binary waveforms and <code>[Events]</code>/<code>[Comments]</code> — including companion <code>.lay</code> files dropped alongside <code>.ncs</code> sessions.</li>
+                <li><strong>EDF / EDF+ (<code>.edf</code>, <code>.rec</code>):</strong> Lazy chunked streaming via <code>File.slice()</code> opens 5 GB 24-hour files in &lt;1 ms.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="tutorial_images/02_adicht_traces.png" alt="6-channel LabChart traces" />
+              <div class="shot-caption">Real 6-channel LabChart recording (<code>20201007a_CUT.adicht</code>, 4000 Hz, 388 embedded comments) decoded natively</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 4: NAVIGATION & DISPLAY -->
+        <section class="slide" data-title="Navigation & Display" data-notes="Once your traces are open, navigation is completely fluid at 60 frames per second thanks to WebGL2. Drag horizontally to pan, use the mouse wheel to zoom centered at the cursor, or press arrow keys to page forward and backward. On the left channel panel you can toggle channels, adjust microvolt gain individually or globally, and in the top toolbar you can customize window duration, trace line thickness, GUI font scale up to 150% for high-DPI displays, and Dark or Light themes.">
+          <div class="slide-kicker">03 · Visual Inspection</div>
+          <h2 class="slide-title">Fluid 60 FPS Navigation &amp; Ergonomic Display Controls</h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>Smooth Time Navigation:</strong> Drag horizontally on the canvas, scroll/zoom with the mouse wheel, scrub the bottom overview bar, or press <kbd>←</kbd>/<kbd>→</kbd> and <kbd>G</kbd> (Go to Time).</li>
+                <li class="green"><strong>Per-Channel &amp; Global Scaling:</strong> Adjust voltage scale (µV/lane) with <kbd>↑</kbd>/<kbd>↓</kbd> or per-channel <code>−</code>/<code>+</code> buttons, invert polarity, or toggle visibility with <code>All</code> / <code>None</code>.</li>
+                <li class="amber"><strong>Readability for Every Screen:</strong> Adjust trace <strong>Line thickness</strong> (<code>1.0–3.0 px</code>), <strong>GUI Font scale</strong> (<code>100%–150%</code> via <code>A⁻</code>/<code>A⁺</code>), and switch <strong>Dark / Light</strong> themes.</li>
+                <li><strong>Background Progress Feedback:</strong> A live progress bar below the toolbar indicates when large files or comments are being indexed.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="tutorial_images/02_adicht_traces.png" alt="Navigation and toolbar controls" />
+              <div class="shot-caption">Top toolbar controls (Window, Line, Font scale, Theme), left channel sidebar, and bottom scrubber bar</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 5: FILTERING & MONTAGES -->
+        <section class="slide" data-title="Filtering & Montages" data-notes="Click the gear icon on any channel to configure real-time digital filters evaluated in Rust WebAssembly. Our zero-phase Butterworth filters use forward-backward filtfilt with Gustafsson odd-reflected padding, eliminating phase distortion and edge ringing. You can apply high-pass, low-pass, band-pass (such as 80 to 250 Hz for ripples), and 50 or 60 Hz mains notch filters — plus create bipolar derivations (Va minus Vb) and export reusable JSON montage presets.">
+          <div class="slide-kicker">04 · Signal Processing</div>
+          <h2 class="slide-title">Online Zero-Phase Filtering &amp; Bipolar Montages</h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>Zero-Phase Butterworth (<code>filtfilt</code>):</strong> Forward–backward Second-Order Sections (SOS) in Rust WASM — zero phase shift, matching <code>scipy.signal</code> to machine precision.</li>
+                <li class="green"><strong>Mains Hum Notch:</strong> 50 Hz or 60 Hz IIR notch filter with optional harmonic suppression (100/150 Hz) and configurable Q factor.</li>
+                <li class="amber"><strong>Bipolar Derivations (<code>V_A − V_B</code>):</strong> Select any reference channel in the sidebar dropdown or add custom bipolar channels via the <code>+</code> button.</li>
+                <li><strong>Montage Presets:</strong> Save, load, export, and share JSON montage configurations across lab members.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="images/filtered_view.png" alt="Online filtered traces" />
+              <div class="shot-caption">Zero-phase online filtering applied smoothly across multi-channel traces with zero edge artifacts</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 6: SPECTROGRAM -->
+        <section class="slide" data-title="STFT Spectrogram" data-notes="For high-frequency oscillation analysis, isolate any single channel and press S — or click Spectrogram in the top toolbar. The Rust WebAssembly engine immediately computes a Hann-windowed Short-Time Fourier Transform rendered in a split view below the raw trace. You can zoom the frequency axis to 0 to 500 Hz for rodent ripples and fast ripples, switch FFT window sizes between 256, 512, and 1024 samples, and hover anywhere to read exact timestamp, frequency, and power in dB.">
+          <div class="slide-kicker">05 · Time-Frequency Analysis</div>
+          <h2 class="slide-title">Instant HFO &amp; Ripple Spectrogram (STFT)</h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>One-Key Activation:</strong> Keep a single channel visible and press <kbd>S</kbd> (or click <strong>📊 Spectrogram</strong>) to open the synchronized time-frequency view.</li>
+                <li class="green"><strong>Fast Rust WASM STFT:</strong> Hann-windowed FFT with selectable window sizes (<code>256</code>, <code>512</code>, <code>1024</code>) and live dB power scale.</li>
+                <li class="amber"><strong>HFO-Ready Frequency Presets:</strong> Quickly inspect <code>0–500 Hz</code> (ripples &amp; fast ripples) or full Nyquist bandwidth.</li>
+                <li><strong>Interactive Hover Crosshair:</strong> Hover over any hot spot to read exact <code>Time</code>, <code>Frequency (Hz)</code>, and <code>Power (dB)</code>.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="tutorial_images/05_spectrogram.png" alt="Single-channel STFT spectrogram" />
+              <div class="shot-caption">Synchronized CA3D-R trace paired with its live STFT spectrogram during a tonic-clonic seizure</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 7: COMMENTS & ANNOTATIONS -->
+        <section class="slide" data-title="Comments & Scoring" data-notes="Press A to open the Comments sidebar. Every embedded EDF+ annotation, LabChart comment, or Persyst comment appears here with its exact timestamp and channel badge — so channel-specific LabChart comments like Tonic-clonic seizure start on CA3D-R render directly on that channel lane. To add your own events, press keys 1 through 9 to choose a preset, then Shift+Click for a point marker or Shift+Drag for a duration interval. Use search, channel filters, or N and P to jump cleanly between events.">
+          <div class="slide-kicker">06 · Event Scoring</div>
+          <h2 class="slide-title">Channel-Aware Comments &amp; Fast Manual Scoring</h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>Channel-Specific Badges:</strong> LabChart (<code>.adicht</code>) and CSV comments anchored to a specific electrode render directly on that channel lane (e.g. <code>CA3D-R</code>, <code>DGV-L</code>).</li>
+                <li class="green"><strong>Rapid Manual Marking:</strong> Pick a preset with <kbd>1</kbd>–<kbd>9</kbd>, then <kbd>Shift + Click</kbd> (point) or <kbd>Shift + Drag</kbd> (duration) directly on the traces.</li>
+                <li class="amber"><strong>Search, Filter &amp; Scroll:</strong> Filter by keyword, label chip, or channel; jump cleanly with <kbd>N</kbd> (Next) / <kbd>P</kbd> (Prev) or click any card in the scrollable sidebar.</li>
+                <li><strong>Clean Slate on Reload:</strong> Refreshing the page clears session annotations so stale overlays never leak into a new analysis.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="tutorial_images/06_comments_sidebar.png" alt="Comments sidebar with channel-specific LabChart comments" />
+              <div class="shot-caption">388 native LabChart comments loaded from <code>20201007a_CUT.adicht</code> with channel badges &amp; scrollable list</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 8: HFOAPP COMPARISON -->
+        <section class="slide" data-title="HFOapp Comparison" data-notes="For labs running HFOapp or custom automated detectors, simply drag and drop your HFOapp events or summary text files directly onto the open recording. Each file creates an independent layer in the Layers panel with its own color swatch and eye toggle, letting you compare two detector runs side by side on the exact same trace. Click Summary to open the quantitative channel-by-channel breakdown of ripples, fast ripples, spikes, and cumulative durations.">
+          <div class="slide-kicker">07 · Multi-Detector Benchmarking</div>
+          <h2 class="slide-title">HFOapp Report Overlays &amp; Quantitative Summary</h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>Drag-and-Drop Reports:</strong> Import HFOapp <code>*_events.txt</code> and <code>*_summary.txt</code> files directly onto any open recording.</li>
+                <li class="green"><strong>Independent Toggle Layers:</strong> Toggle each detector run with <code>👁️</code>/<code>🚫</code> and assign custom colors to visually compare reference vs. new algorithms.</li>
+                <li class="amber"><strong>Rich Event Tooltips:</strong> Hover any highlighted event band to inspect peak frequency, z-score, and cycle count.</li>
+                <li><strong>Quantitative Summary Modal:</strong> Click <strong>📊 Summary</strong> for channel-by-channel Ripple, Fast Ripple, and Spike counts and durations.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <div class="dual-shots">
+                <img class="shot-frame" src="images/hfo_comparison.png" alt="Multi-detector HFO comparison" />
+                <img class="shot-frame" src="images/hfo_summary_modal.png" alt="HFO quantitative summary modal" />
+              </div>
+              <div class="shot-caption">Side-by-side multi-layer HFO overlays (top) and channel-by-channel quantitative summary (bottom)</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 9: EXPORT EVERYWHERE -->
+        <section class="slide" data-title="Export: EDF+, .lay & CSV" data-notes="EDF Viewer never locks your work inside a proprietary format. From the Comments sidebar, click CSV to export an open RFC-4180 table for Python, R, or MATLAB, or click .lay to export a Persyst-ready sidecar file you can drop straight into a Neuralynx folder. Even better: click Export EDF+ in the top toolbar to crop any time window — from .adicht, stitched .ncs, .edf, or .lay/.dat — into a standalone standard EDF+C file with all comments in that range embedded and time-shifted automatically.">
+          <div class="slide-kicker">08 · Interoperability &amp; Clipping</div>
+          <h2 class="slide-title">Export Everywhere: <code>EDF+</code>, Persyst <code>.lay</code> &amp; <code>CSV</code></h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>✂️ Export Clip as EDF+:</strong> Cut any window (Current View, ±30 s, ±2.5 min, Full, or custom seconds) from <em>any</em> input format into a standard <strong>EDF+C</strong> file with embedded TAL comments shifted to clip start.</li>
+                <li class="green"><strong>⬇ Persyst (<code>.lay</code>):</strong> Generates a CRLF-formatted Persyst <code>[FileInfo]</code> + <code>[Comments]</code> sidecar file to drop alongside <code>.ncs</code> / <code>.dat</code> recordings.</li>
+                <li class="amber"><strong>⬇ Open CSV:</strong> Exports <code>onset_s, duration_s, label, channel, note</code> for Excel, Python, R, or MATLAB — and re-imports cleanly via <code>⬆ CSV</code>.</li>
+                <li><strong>Optional Filter Baking:</strong> Export raw unfiltered waveforms (default) or bake active montage filters &amp; bipolar derivations directly into the clip.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="tutorial_images/08_export_edf.png" alt="Export Clip as EDF+ modal" />
+              <div class="shot-caption">The <code>✂️ Export EDF+</code> modal showing quick range presets, channel modes, annotation count, and estimated size</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 10: SYNCHRONIZED VIDEO-EEG -->
+        <section class="slide" data-title="Synced Video-EEG" data-notes="For behavioral seizure scoring, click the Video button in the top toolbar or drop a local MP4, WebM, or MOV video directly onto the window. When no video is loaded, the interface stays completely unchanged. Once loaded, a docked video panel opens beside the traces — with a Float button for draggable Picture-in-Picture mode — synchronized bidirectionally to a red playhead cursor on the EEG. Click anywhere on the EEG or any seizure comment to jump the video immediately, step frame by frame, or click Anchor Here to align any clock offset between camera and amplifier. Legacy .mpg or .avi files can be converted cleanly with the free HandBrake app.">
+          <div class="slide-kicker">09 · Behavioral Review</div>
+          <h2 class="slide-title">Synchronized Local Video-EEG Playback</h2>
+          <div class="split">
+            <div class="text-col">
+              <ul class="feature-list">
+                <li><strong>Docked or Floating PiP:</strong> Appears only when a video is loaded; toggle <strong>❐ Float</strong> for a draggable overlay or <strong>✕</strong> to close cleanly.</li>
+                <li class="green"><strong>Bidirectional Playhead Sync:</strong> Clicking the EEG or any comment seeks the video immediately; pressing <kbd>Space</kbd> plays both in lockstep with auto-paging.</li>
+                <li class="amber"><strong>Precision Controls &amp; Clock Sync:</strong> Frame-step (<code>-1f</code>/<code>+1f</code>), speed (<code>0.25×–4×</code>), manual <code>Offset (s)</code>, and one-click <strong>⚓ Anchor Here</strong> alignment.</li>
+                <li class="rose"><strong>Supported Formats:</strong> Native <code>.mp4</code> (H.264), <code>.webm</code>, <code>.mov</code>. Convert legacy <code>.mpg</code>/<code>.avi</code> in batch with free <a href="https://handbrake.fr/downloads.php" target="_blank" style="color:#fca5a5;">HandBrake</a>.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="tutorial_images/09_video_sync.png" alt="Synchronized Video-EEG player" />
+              <div class="shot-caption">Docked video panel synced to within milliseconds of the red EEG playhead cursor (<code>00:00:01.191</code> ↔ <code>00:00:01.200</code>)</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 11: ARCHITECTURE & CACHE -->
+        <section class="slide" data-title="Architecture & Cache" data-notes="Under the hood, EDF Viewer combines a Rust WebAssembly DSP core, an off-main-thread Web Worker data engine, and GPU-accelerated WebGL2 trace rendering. Opening a multi-gigabyte EDF takes under a millisecond. For fast overview zooming, binary overview pyramids are stored in a bounded IndexedDB cache keyed by SHA-256 content fingerprints — capped at 50 megabytes and 10 files with a 7-day TTL — and you can inspect or wipe the cache anytime from the Help modal.">
+          <div class="slide-kicker">10 · Under the Hood</div>
+          <h2 class="slide-title">High-Performance Architecture &amp; Smart Local Cache</h2>
+          <div class="split wide-text">
+            <div class="text-col">
+              <div class="cards-grid">
+                <div class="stat-card">
+                  <div class="stat-val">&lt; 1 ms</div>
+                  <div class="stat-label">Cold open time for 24 h EDF via lazy <code>File.slice()</code></div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-val">60 FPS</div>
+                  <div class="stat-label">GPU WebGL2 instanced trace rendering</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-val">50 MB</div>
+                  <div class="stat-label">Auto-pruned LRU+TTL overview cache cap</div>
+                </div>
+              </div>
+              <ul class="feature-list">
+                <li><strong>Rust WebAssembly Core:</strong> Fast decoding, min/max decimation, zero-phase SOS filtering, and STFT spectrograms running off the main thread in a Web Worker.</li>
+                <li class="green"><strong>Content-Fingerprinted Cache:</strong> SHA-256 head/tail hashing guarantees two files with the same filename can never collide on stale cached data.</li>
+                <li class="amber"><strong>One-Click Cache Control:</strong> Open <strong><code>?</code></strong> anytime to inspect IndexedDB usage and clear overview or all cached data.</li>
+              </ul>
+            </div>
+            <div class="media-col">
+              <img class="shot-frame" src="tutorial_images/10_shortcuts_cache.png" alt="Help modal with Local Browser Cache controls" />
+              <div class="shot-caption">The <code>?</code> modal showing supported formats, live IndexedDB cache stats, Clear Cache controls, and lab attribution</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SLIDE 12: CHEATSHEET & LIVE LINK -->
+        <section class="slide" data-title="Quick-Start Cheatsheet" data-notes="Here is your one-page quick-start keyboard cheatsheet. Just head to blog.giugliano.info/EDFviewer/, drop your recording onto the page, and start reviewing right away. Thank you for watching — and feel free to share feedback or feature requests on GitHub!">
+          <div class="slide-kicker">11 · Quick Reference</div>
+          <h2 class="slide-title">Essential Shortcuts &amp; Get Started Now</h2>
+          <div class="kbd-grid">
+            <div class="kbd-row"><span>Page backward / forward</span><kbd>← / →</kbd></div>
+            <div class="kbd-row"><span>Jump 10 pages back / forward</span><kbd>Shift + ← / →</kbd></div>
+            <div class="kbd-row"><span>Scale amplitude across all channels</span><kbd>↑ / ↓</kbd></div>
+            <div class="kbd-row"><span>Zoom time window in / out</span><kbd>+ / − or Wheel</kbd></div>
+            <div class="kbd-row"><span>Select annotation preset (1–9)</span><kbd>1 … 9</kbd></div>
+            <div class="kbd-row"><span>Mark point / duration event</span><kbd>Shift + Click / Drag</kbd></div>
+            <div class="kbd-row"><span>Jump to Next / Previous comment</span><kbd>N / P</kbd></div>
+            <div class="kbd-row"><span>Toggle Comments sidebar</span><kbd>A</kbd></div>
+            <div class="kbd-row"><span>Toggle Spectrogram (1 visible ch)</span><kbd>S</kbd></div>
+            <div class="kbd-row"><span>Play / Pause (EEG + synced Video)</span><kbd>Space</kbd></div>
+            <div class="kbd-row"><span>Go to specific timestamp</span><kbd>G</kbd></div>
+            <div class="kbd-row"><span>Shortcuts &amp; Cache manager</span><kbd>?</kbd></div>
+          </div>
+          <div style="margin-top: 16px; padding: 14px 20px; border-radius: 10px; background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.4); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+            <div>
+              <strong style="font-size:15px;">Ready to try it?</strong>
+              <span style="color:var(--text-secondary); font-size:14px; margin-left:8px;">No install, no account, 100% private in your browser.</span>
+            </div>
+            <div style="display:flex; gap:14px; font-size:14px; font-weight:700;">
+              <a href="https://blog.giugliano.info/EDFviewer/" target="_blank" style="color:#60a5fa; text-decoration:none;">🚀 Launch App ↗</a>
+              <a href="https://github.com/mgiugliano/EDFviewer" target="_blank" style="color:#94a3b8; text-decoration:none;">📦 GitHub Repo ↗</a>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Toggleable Speaker Notes / Voiceover Script Drawer -->
+      <div class="notes-drawer" id="notesDrawer">
+        <div class="notes-label">🎙️ Speaker Notes / Video Tutorial Script</div>
+        <p class="notes-text" id="notesText"></p>
+      </div>
+
+      <!-- Bottom Presentation Controls -->
+      <footer class="deck-controls">
+        <div class="ctrl-group">
+          <button class="nav-btn" id="tocBtn" onclick="toggleToc()">☰ Slides</button>
+          <button class="nav-btn" id="notesBtn" onclick="toggleNotes()">🎙️ Script (N)</button>
+          <button class="nav-btn" onclick="toggleFullscreen()">⛶ Fullscreen (F)</button>
+        </div>
+
+        <div class="ctrl-group">
+          <button class="nav-btn" id="prevBtn" onclick="go(-1)">← Prev</button>
+          <span class="slide-counter" id="slideCounter">01 / 12</span>
+          <button class="nav-btn" id="nextBtn" onclick="go(1)">Next →</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Image Lightbox -->
+  <div class="lightbox" id="lightbox" onclick="closeLightbox()">
+    <img id="lightboxImg" src="" alt="Zoomed screenshot" />
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const tocList = document.getElementById('tocList');
+    const progressFill = document.getElementById('progressFill');
+    const slideCounter = document.getElementById('slideCounter');
+    const notesText = document.getElementById('notesText');
+    const notesDrawer = document.getElementById('notesDrawer');
+    const notesBtn = document.getElementById('notesBtn');
+    const tocSidebar = document.getElementById('tocSidebar');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const lightbox = document.getElementById('lightbox');
+    const lightboxImg = document.getElementById('lightboxImg');
+
+    let current = 0;
+
+    // Build TOC items
+    slides.forEach((s, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'toc-item';
+      btn.innerHTML = `<span class="toc-num">${String(idx + 1).padStart(2, '0')}</span><span>${s.dataset.title || 'Slide ' + (idx + 1)}</span>`;
+      btn.onclick = () => showSlide(idx);
+      tocList.appendChild(btn);
+    });
+
+    function showSlide(idx) {
+      current = Math.max(0, Math.min(slides.length - 1, idx));
+      slides.forEach((s, i) => s.classList.toggle('active', i === current));
+      Array.from(tocList.children).forEach((el, i) => el.classList.toggle('active', i === current));
+      progressFill.style.width = `${((current + 1) / slides.length) * 100}%`;
+      slideCounter.textContent = `${String(current + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+      notesText.textContent = slides[current].dataset.notes || '';
+      prevBtn.disabled = current === 0;
+      nextBtn.disabled = current === slides.length - 1;
+    }
+
+    function go(delta) {
+      showSlide(current + delta);
+    }
+
+    function toggleToc() {
+      tocSidebar.classList.toggle('collapsed');
+    }
+
+    function toggleNotes() {
+      notesDrawer.classList.toggle('open');
+      notesBtn.classList.toggle('active', notesDrawer.classList.contains('open'));
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    }
+
+    function closeLightbox() {
+      lightbox.classList.remove('open');
+    }
+
+    // Click any screenshot to zoom
+    document.querySelectorAll('.shot-frame').forEach((img) => {
+      img.addEventListener('click', () => {
+        lightboxImg.src = img.src;
+        lightbox.classList.add('open');
+      });
+    });
+
+    // Keyboard navigation
+    window.addEventListener('keydown', (e) => {
+      if (lightbox.classList.contains('open')) {
+        if (e.key === 'Escape') closeLightbox();
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        go(1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        go(-1);
+      } else if (e.key === 'Home') {
+        showSlide(0);
+      } else if (e.key === 'End') {
+        showSlide(slides.length - 1);
+      } else if (e.key.toLowerCase() === 'n') {
+        toggleNotes();
+      } else if (e.key.toLowerCase() === 'f') {
+        toggleFullscreen();
+      } else if (e.key.toLowerCase() === 'm') {
+        toggleToc();
+      }
+    });
+
+    // Start with TOC collapsed on narrower screens
+    if (window.innerWidth < 1100) tocSidebar.classList.add('collapsed');
+    showSlide(0);
+  </script>
+</body>
+</html>
