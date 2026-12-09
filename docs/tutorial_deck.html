@@ -414,12 +414,41 @@
     .notes-drawer.open {
       display: flex;
     }
+    .notes-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 2px;
+    }
     .notes-label {
       font-size: 11px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.8px;
       color: var(--amber);
+    }
+    .tts-settings {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .tts-select {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      max-width: 190px;
+    }
+    .nav-btn.speaking {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: var(--emerald);
+      color: #6ee7b7;
     }
     .notes-text {
       font-size: 13.5px;
@@ -786,7 +815,22 @@
 
       <!-- Toggleable Speaker Notes / Voiceover Script Drawer -->
       <div class="notes-drawer" id="notesDrawer">
-        <div class="notes-label">🎙️ Speaker Notes / Video Tutorial Script</div>
+        <div class="notes-header">
+          <div class="notes-label">🎙️ Speaker Notes / Voiceover Script</div>
+          <div class="tts-settings" id="ttsSettings">
+            <label>Voice:
+              <select class="tts-select" id="voiceSelect"></select>
+            </label>
+            <label>Speed:
+              <select class="tts-select" id="rateSelect">
+                <option value="0.85">0.85×</option>
+                <option value="1" selected>1.0×</option>
+                <option value="1.15">1.15×</option>
+                <option value="1.25">1.25×</option>
+              </select>
+            </label>
+          </div>
+        </div>
         <p class="notes-text" id="notesText"></p>
       </div>
 
@@ -795,6 +839,8 @@
         <div class="ctrl-group">
           <button class="nav-btn" id="tocBtn" onclick="toggleToc()">☰ Slides</button>
           <button class="nav-btn" id="notesBtn" onclick="toggleNotes()">🎙️ Script (N)</button>
+          <button class="nav-btn" id="speakBtn" onclick="toggleSpeakCurrent()" title="Read this slide aloud using built-in browser Text-to-Speech (V)">🔊 Narrate (V)</button>
+          <button class="nav-btn" id="tourBtn" onclick="toggleAutoTour()" title="Auto-narrate and advance through all slides hands-free">▶ Guided Tour</button>
           <button class="nav-btn" onclick="toggleFullscreen()">⛶ Fullscreen (F)</button>
         </div>
 
@@ -825,8 +871,143 @@
     const nextBtn = document.getElementById('nextBtn');
     const lightbox = document.getElementById('lightbox');
     const lightboxImg = document.getElementById('lightboxImg');
+    const speakBtn = document.getElementById('speakBtn');
+    const tourBtn = document.getElementById('tourBtn');
+    const voiceSelect = document.getElementById('voiceSelect');
+    const rateSelect = document.getElementById('rateSelect');
+    const ttsSettings = document.getElementById('ttsSettings');
+
+    const ttsSupported = 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+    let availableVoices = [];
+    let isSpeaking = false;
+    let isAutoTour = false;
+    let tourTimer = null;
 
     let current = 0;
+
+    function populateVoices() {
+      if (!ttsSupported) return;
+      const all = window.speechSynthesis.getVoices() || [];
+      const enVoices = all.filter((v) => v.lang && v.lang.toLowerCase().startsWith('en'));
+      availableVoices = enVoices.length > 0 ? enVoices : all;
+      const prevSelected = voiceSelect.value;
+      voiceSelect.innerHTML = '';
+      availableVoices.forEach((v, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = `${v.name} (${v.lang})`;
+        voiceSelect.appendChild(opt);
+      });
+      if (prevSelected && Number(prevSelected) < availableVoices.length) {
+        voiceSelect.value = prevSelected;
+      } else {
+        // Pick the most natural English voice available on macOS / Chrome / Edge
+        const preferred = ['Samantha', 'Google US English', 'Daniel', 'Karen', 'Aria', 'Guy', 'Alex'];
+        const matchIdx = availableVoices.findIndex((v) =>
+          preferred.some((p) => v.name.includes(p))
+        );
+        if (matchIdx >= 0) voiceSelect.value = String(matchIdx);
+      }
+    }
+
+    if (ttsSupported) {
+      populateVoices();
+      window.speechSynthesis.onvoiceschanged = populateVoices;
+    } else {
+      speakBtn.disabled = true;
+      tourBtn.disabled = true;
+      speakBtn.title = 'Text-to-Speech is not supported in this browser';
+      ttsSettings.style.display = 'none';
+    }
+
+    function updateTtsButtons() {
+      speakBtn.textContent = isSpeaking ? '⏹ Stop Voice (V)' : '🔊 Narrate (V)';
+      speakBtn.classList.toggle('speaking', isSpeaking);
+      tourBtn.textContent = isAutoTour ? '⏹ Stop Tour' : '▶ Guided Tour';
+      tourBtn.classList.toggle('speaking', isAutoTour);
+    }
+
+    function stopSpeech(stopTour = true) {
+      if (tourTimer) {
+        clearTimeout(tourTimer);
+        tourTimer = null;
+      }
+      if (ttsSupported) {
+        window.speechSynthesis.cancel();
+      }
+      isSpeaking = false;
+      if (stopTour) isAutoTour = false;
+      updateTtsButtons();
+    }
+
+    function speakCurrentSlide() {
+      if (!ttsSupported) return;
+      stopSpeech(false);
+      const text = slides[current]?.dataset?.notes || '';
+      if (!text.trim()) return;
+
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'en-US';
+      utter.rate = parseFloat(rateSelect.value) || 1.0;
+      const vIdx = parseInt(voiceSelect.value, 10);
+      if (!isNaN(vIdx) && availableVoices[vIdx]) {
+        utter.voice = availableVoices[vIdx];
+        utter.lang = availableVoices[vIdx].lang;
+      }
+
+      utter.onstart = () => {
+        isSpeaking = true;
+        updateTtsButtons();
+      };
+      utter.onend = () => {
+        isSpeaking = false;
+        updateTtsButtons();
+        if (isAutoTour) {
+          if (current < slides.length - 1) {
+            tourTimer = setTimeout(() => {
+              if (!isAutoTour) return;
+              showSlide(current + 1, { keepTour: true });
+              speakCurrentSlide();
+            }, 900);
+          } else {
+            isAutoTour = false;
+            updateTtsButtons();
+          }
+        }
+      };
+      utter.onerror = () => {
+        isSpeaking = false;
+        isAutoTour = false;
+        updateTtsButtons();
+      };
+
+      isSpeaking = true;
+      updateTtsButtons();
+      window.speechSynthesis.speak(utter);
+    }
+
+    function toggleSpeakCurrent() {
+      if (isSpeaking) {
+        stopSpeech(true);
+      } else {
+        speakCurrentSlide();
+      }
+    }
+
+    function toggleAutoTour() {
+      if (isAutoTour) {
+        stopSpeech(true);
+      } else {
+        isAutoTour = true;
+        if (!notesDrawer.classList.contains('open')) {
+          toggleNotes();
+        }
+        updateTtsButtons();
+        speakCurrentSlide();
+      }
+    }
+
+    window.addEventListener('beforeunload', () => stopSpeech(true));
 
     // Build TOC items
     slides.forEach((s, idx) => {
@@ -837,7 +1018,10 @@
       tocList.appendChild(btn);
     });
 
-    function showSlide(idx) {
+    function showSlide(idx, opts = {}) {
+      if (!opts.keepTour) {
+        stopSpeech(true);
+      }
       current = Math.max(0, Math.min(slides.length - 1, idx));
       slides.forEach((s, i) => s.classList.toggle('active', i === current));
       Array.from(tocList.children).forEach((el, i) => el.classList.toggle('active', i === current));
@@ -899,6 +1083,8 @@
         showSlide(slides.length - 1);
       } else if (e.key.toLowerCase() === 'n') {
         toggleNotes();
+      } else if (e.key.toLowerCase() === 'v') {
+        toggleSpeakCurrent();
       } else if (e.key.toLowerCase() === 'f') {
         toggleFullscreen();
       } else if (e.key.toLowerCase() === 'm') {
