@@ -266,6 +266,62 @@ MainsFrequency=50
     expect(reparsed[1].text).toBe('Tonic Clonic Seizure start (35.7)');
   });
 
+  it('preserves full Persyst .lay metadata sections when originalLayText is provided and replaces only [Comments]', async () => {
+    const originalLay = [
+      '[FileInfo]',
+      'File=rat35_session.dat',
+      'FileType=Persyst',
+      'SamplingRate=2000',
+      'HeaderLength=0',
+      'Calibration=0.5',
+      'WaveformCount=2',
+      'DataType=0',
+      '',
+      '[Patient]',
+      'ID=Rat35',
+      'TestDate=12/05/2026',
+      'TestTime=12:19:41',
+      '',
+      '[ChannelMap]',
+      'CA3D-R=1',
+      'DGV-L=2',
+      '',
+      '[Comments]',
+      '10.000000,0.000000,0,65536,Old comment',
+      '',
+      '[SampleTimes]',
+      '0=0.0',
+    ].join('\r\n');
+
+    const exported = exportPersystLay(
+      [
+        { onset: 42.5, duration: 1.5, label: 'Ripple', channel: 'CA3D-R' },
+        { onset: 100.0, duration: 0, label: 'Seizure start' },
+      ],
+      {
+        recordingFileName: 'rat35_session.dat',
+        originalLayText: originalLay,
+      }
+    );
+
+    // Must preserve EVERY original Persyst header section verbatim!
+    expect(exported).toContain('File=rat35_session.dat\r\n');
+    expect(exported).toContain('SamplingRate=2000\r\n');
+    expect(exported).toContain('WaveformCount=2\r\n');
+    expect(exported).toContain('[Patient]\r\nID=Rat35\r\n');
+    expect(exported).toContain('[ChannelMap]\r\nCA3D-R=1\r\nDGV-L=2\r\n');
+    expect(exported).toContain('[SampleTimes]\r\n0=0.0\r\n');
+    // Old comment replaced with new comments
+    expect(exported).not.toContain('Old comment');
+    expect(exported).toContain('42.500000,1.500000,0,65536,Ripple (CA3D-R)\r\n');
+    expect(exported).toContain('100.000000,0.000000,0,65536,Seizure start\r\n');
+
+    // Must never self-reference a .lay file even when called without originalLayText
+    const fallback = exportPersystLay([{ onset: 1, label: 'Test' }], '35.1 CA3D.lay (+13 files)');
+    expect(fallback).not.toContain('File=35.1 CA3D.lay');
+    expect(fallback).toContain('File=35.1 CA3D.dat');
+  });
+
   it.skipIf(!fs.existsSync(REAL_ADICHT_PATH))(
     'parses real LabChart 20201007a_CUT.adicht with all 6 channels, waveforms, and 388 comments',
     async () => {

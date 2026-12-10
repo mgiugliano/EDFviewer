@@ -1405,6 +1405,8 @@
     <AnnotationSidebar
       isOpen={isAnnotationSidebarOpen}
       {fileName}
+      primaryDataFile={header?.primary_data_file}
+      originalLayText={header?.original_lay_text}
       annotations={visibleAnnotations}
       {annotationSets}
       {channelLabels}

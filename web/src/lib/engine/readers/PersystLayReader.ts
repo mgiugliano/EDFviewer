@@ -95,42 +95,37 @@ export interface PersystExportAnnotation {
   note?: string;
 }
 
+export interface PersystLayExportOptions {
+  recordingFileName?: string;
+  originalLayText?: string;
+  mainsFrequencyHz?: number;
+}
+
 /**
- * Exports viewer annotations as a Persyst-compatible `.lay` file (`[FileInfo]` + `[Comments]`)
- * with Windows CRLF (`\r\n`) line endings so comments can be opened directly in Persyst
- * alongside Neuralynx `.ncs` or Persyst `.dat` recordings.
+ * Exports viewer annotations as a Persyst-compatible `.lay` file with Windows CRLF (`\r\n`)
+ * line endings.
+ *
+ * When `originalLayText` is provided (from a loaded Persyst `.lay/.dat` or Neuralynx companion `.lay`),
+ * ALL original sections (`[FileInfo]`, `[Patient]`, `[ChannelMap]`, `[SampleTimes]`, etc.) are preserved
+ * verbatim and ONLY the `[Comments]` section is updated — preventing Persyst open errors.
+ *
+ * When generating a fresh `.lay` without a template, `File=` is guaranteed to reference the actual
+ * waveform file (e.g. `.ncs`, `.dat`, `.edf`) and never self-reference a `.lay` file.
  */
 export function exportPersystLay(
   annotations: PersystExportAnnotation[],
-  recordingFileName?: string,
-  mainsFrequencyHz: number = 50
+  recordingFileOrOptions?: string | PersystLayExportOptions,
+  mainsFrequencyHzArg: number = 50
 ): string {
-  // Strip UI multi-file suffix like " (+13 files)" if present
-  const cleanFile = (recordingFileName || 'recording.ncs')
-    .replace(/\s*\(\+\d+\s+files?\)\s*$/i, '')
-    .trim();
+  const opts: PersystLayExportOptions =
+    typeof recordingFileOrOptions === 'string'
+      ? { recordingFileName: recordingFileOrOptions, mainsFrequencyHz: mainsFrequencyHzArg }
+      : recordingFileOrOptions || {};
 
-  const lower = cleanFile.toLowerCase();
-  let fileType = 'Neuralynx';
-  if (lower.endsWith('.edf') || lower.endsWith('.rec')) {
-    fileType = 'EDF';
-  } else if (lower.endsWith('.dat') || lower.endsWith('.lay')) {
-    fileType = 'Persyst';
-  } else if (lower.endsWith('.adicht')) {
-    fileType = 'LabChart';
-  }
-
+  const mainsFrequencyHz = opts.mainsFrequencyHz ?? mainsFrequencyHzArg;
   const sorted = [...annotations].sort((a, b) => a.onset - b.onset);
 
-  const lines: string[] = [
-    '[FileInfo]',
-    `File=${cleanFile}`,
-    `FileType=${fileType}`,
-    `MainsFrequency=${mainsFrequencyHz}`,
-    '',
-    '[Comments]',
-  ];
-
+  const commentLines: string[] = [];
   for (const ann of sorted) {
     const onset = Number.isFinite(ann.onset) ? Math.max(0, ann.onset) : 0;
     const dur =
@@ -138,9 +133,9 @@ export function exportPersystLay(
         ? Math.max(0, ann.duration)
         : 0;
 
-    let text = (ann.label || 'Event').replace(/[\r\n]+/g, ' ').trim();
+    let text = (ann.label || 'Event').replace(/[\r\n\t]+/g, ' ').trim();
     if (ann.note && ann.note.trim()) {
-      const cleanNote = ann.note.replace(/[\r\n]+/g, ' ').trim();
+      const cleanNote = ann.note.replace(/[\r\n\t]+/g, ' ').trim();
       if (cleanNote !== text) {
         text = `${text} - ${cleanNote}`;
       }
@@ -149,8 +144,90 @@ export function exportPersystLay(
       text = `${text} (${ann.channel})`;
     }
 
-    lines.push(`${onset.toFixed(6)},${dur.toFixed(6)},0,65536,${text}`);
+    commentLines.push(`${onset.toFixed(6)},${dur.toFixed(6)},0,65536,${text}`);
   }
+
+  // Case 1: Preserve original .lay template verbatim, replacing ONLY the [Comments] section
+  if (opts.originalLayText && opts.originalLayText.trim().length > 0) {
+    const rawLines = opts.originalLayText.split(/\r?\n/);
+    const preserved: string[] = [];
+    let skippingComments = false;
+    let inFileInfo = false;
+
+    const cleanFallbackFile = (opts.recordingFileName || '')
+      .replace(/\s*\(\+\d+\s+files?\)\s*$/i, '')
+      .trim();
+
+    for (const line of rawLines) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        const sec = trimmed.slice(1, -1).trim().toLowerCase();
+        skippingComments = sec === 'comments';
+        inFileInfo = sec === 'fileinfo';
+        if (!skippingComments) {
+          preserved.push(line);
+        }
+        continue;
+      }
+
+      if (skippingComments) {
+        continue;
+      }
+
+      // Guard: if original [FileInfo] somehow self-referenced a .lay file, repair it
+      if (
+        inFileInfo &&
+        /^file\s*=/i.test(trimmed) &&
+        trimmed.toLowerCase().endsWith('.lay') &&
+        cleanFallbackFile &&
+        !cleanFallbackFile.toLowerCase().endsWith('.lay')
+      ) {
+        preserved.push(`File=${cleanFallbackFile}`);
+        continue;
+      }
+
+      preserved.push(line);
+    }
+
+    // Trim trailing empty lines before appending clean [Comments]
+    while (preserved.length > 0 && preserved[preserved.length - 1].trim() === '') {
+      preserved.pop();
+    }
+
+    const out = [...preserved, '', '[Comments]', ...commentLines];
+    return out.join('\r\n') + '\r\n';
+  }
+
+  // Case 2: Generate fresh [FileInfo] + [Comments]
+  // Strip UI multi-file suffix like " (+13 files)" if present
+  let cleanFile = (opts.recordingFileName || 'recording.ncs')
+    .replace(/\s*\(\+\d+\s+files?\)\s*$/i, '')
+    .trim();
+
+  // Never self-reference a .lay file in File=
+  if (cleanFile.toLowerCase().endsWith('.lay')) {
+    cleanFile = cleanFile.slice(0, -4) + '.dat';
+  }
+
+  const lower = cleanFile.toLowerCase();
+  let fileType = 'Neuralynx';
+  if (lower.endsWith('.edf') || lower.endsWith('.rec')) {
+    fileType = 'EDF';
+  } else if (lower.endsWith('.dat')) {
+    fileType = 'Persyst';
+  } else if (lower.endsWith('.adicht')) {
+    fileType = 'LabChart';
+  }
+
+  const lines: string[] = [
+    '[FileInfo]',
+    `File=${cleanFile}`,
+    `FileType=${fileType}`,
+    `MainsFrequency=${mainsFrequencyHz}`,
+    '',
+    '[Comments]',
+    ...commentLines,
+  ];
 
   return lines.join('\r\n') + '\r\n';
 }
@@ -297,6 +374,8 @@ export async function parsePersystLay(
     annotation_signals: [],
     duration_seconds: durationSeconds,
     warnings: [],
+    original_lay_text: text,
+    primary_data_file: datFileRef || layFileName.replace(/\.lay$/i, '.dat'),
   };
 
   return {
@@ -313,17 +392,28 @@ export async function parsePersystLay(
 }
 
 /**
- * Reads a slice of samples [t0, t1] from an interleaved Persyst .dat file for a specific channel.
+ * Reads a slice of samples [t0, t1] from an interleaved Persyst .dat file for MULTIPLE channels
+ * in a SINGLE chunked disk pass (<= 8 MB per File.slice), avoiding redundant 28x I/O on large exports.
  */
-export async function readPersystChannelSlice(
+export async function readPersystMultiChannelSlice(
   datFile: BlobLike,
   info: PersystParsedInfo,
-  channelIndex: number,
+  channelIndices: number[],
   t0: number,
   t1: number
-): Promise<Float32Array> {
-  if (t0 >= t1 || datFile.size <= 0 || info.numChannels <= 0 || info.samplingRate <= 0) {
-    return new Float32Array(0);
+): Promise<Map<number, Float32Array>> {
+  const uniqueChs = Array.from(new Set(channelIndices));
+  const outMap = new Map<number, Float32Array>();
+
+  if (
+    t0 >= t1 ||
+    datFile.size <= 0 ||
+    info.numChannels <= 0 ||
+    info.samplingRate <= 0 ||
+    uniqueChs.length === 0
+  ) {
+    for (const ch of uniqueChs) outMap.set(ch, new Float32Array(0));
+    return outMap;
   }
 
   const fs = info.samplingRate;
@@ -337,42 +427,61 @@ export async function readPersystChannelSlice(
   const numFrames = endFrame - startFrame;
 
   if (numFrames <= 0) {
-    return new Float32Array(0);
+    for (const ch of uniqueChs) outMap.set(ch, new Float32Array(0));
+    return outMap;
   }
 
-  const byteStart = startFrame * frameBytes;
-  const byteLen = numFrames * frameBytes;
+  for (const ch of uniqueChs) {
+    outMap.set(ch, new Float32Array(numFrames));
+  }
 
-  const buf = await datFile.slice(byteStart, byteStart + byteLen).arrayBuffer();
-  const dv = new DataView(buf);
-  const result = new Float32Array(numFrames);
+  // Read in <= 8 MB frame-aligned chunks so Chrome never chokes on giant File.slice() calls
+  const MAX_CHUNK_BYTES = 8 * 1024 * 1024;
+  const framesPerChunk = Math.max(1, Math.floor(MAX_CHUNK_BYTES / frameBytes));
 
-  const chMeta = info.channels[channelIndex];
-  const scale = chMeta ? chMeta.scaleUv : 1.0;
-  const channelByteOffset = channelIndex * bytesPerSample;
+  for (let frameOffset = 0; frameOffset < numFrames; frameOffset += framesPerChunk) {
+    const chunkFrames = Math.min(framesPerChunk, numFrames - frameOffset);
+    const byteStart = (startFrame + frameOffset) * frameBytes;
+    const byteLen = chunkFrames * frameBytes;
 
-  if (info.waveformFormat === 0) {
-    // 16-bit signed integer
-    for (let f = 0; f < numFrames; f++) {
-      const offset = f * frameBytes + channelByteOffset;
-      const raw = dv.getInt16(offset, true);
-      result[f] = raw * scale;
-    }
-  } else if (info.waveformFormat === 1) {
-    // 32-bit signed integer
-    for (let f = 0; f < numFrames; f++) {
-      const offset = f * frameBytes + channelByteOffset;
-      const raw = dv.getInt32(offset, true);
-      result[f] = raw * scale;
-    }
-  } else if (info.waveformFormat === 2) {
-    // 32-bit float
-    for (let f = 0; f < numFrames; f++) {
-      const offset = f * frameBytes + channelByteOffset;
-      const raw = dv.getFloat32(offset, true);
-      result[f] = raw * scale;
+    const buf = await datFile.slice(byteStart, byteStart + byteLen).arrayBuffer();
+    const dv = new DataView(buf);
+
+    for (const ch of uniqueChs) {
+      const dest = outMap.get(ch)!;
+      const chMeta = info.channels[ch];
+      const scale = chMeta ? chMeta.scaleUv : 1.0;
+      const channelByteOffset = ch * bytesPerSample;
+
+      if (info.waveformFormat === 0) {
+        for (let f = 0; f < chunkFrames; f++) {
+          dest[frameOffset + f] = dv.getInt16(f * frameBytes + channelByteOffset, true) * scale;
+        }
+      } else if (info.waveformFormat === 1) {
+        for (let f = 0; f < chunkFrames; f++) {
+          dest[frameOffset + f] = dv.getInt32(f * frameBytes + channelByteOffset, true) * scale;
+        }
+      } else if (info.waveformFormat === 2) {
+        for (let f = 0; f < chunkFrames; f++) {
+          dest[frameOffset + f] = dv.getFloat32(f * frameBytes + channelByteOffset, true) * scale;
+        }
+      }
     }
   }
 
-  return result;
+  return outMap;
+}
+
+/**
+ * Reads a slice of samples [t0, t1] from an interleaved Persyst .dat file for a specific channel.
+ */
+export async function readPersystChannelSlice(
+  datFile: BlobLike,
+  info: PersystParsedInfo,
+  channelIndex: number,
+  t0: number,
+  t1: number
+): Promise<Float32Array> {
+  const map = await readPersystMultiChannelSlice(datFile, info, [channelIndex], t0, t1);
+  return map.get(channelIndex) ?? new Float32Array(0);
 }

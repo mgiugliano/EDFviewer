@@ -393,32 +393,50 @@ async function readSingleSegmentSamples(
   const endRecord = Math.min(seg.recordCount - 1, Math.floor((endSample - 1) / SAMPLES_PER_RECORD));
   const numRecords = endRecord - startRecord + 1;
 
-  const byteStart = NCS_HEADER_SIZE + startRecord * NCS_RECORD_SIZE;
-  const byteLen = numRecords * NCS_RECORD_SIZE;
-
-  const buffer = await seg.file.slice(byteStart, byteStart + byteLen).arrayBuffer();
-  const dv = new DataView(buffer);
-
   const result = new Float32Array(numSamples);
   const scale = seg.scaleUv;
 
+  // Read in <= 8 MB record-aligned chunks so multi-minute high-rate exports never stall File.slice()
+  const MAX_CHUNK_RECORDS = Math.max(1, Math.floor((8 * 1024 * 1024) / NCS_RECORD_SIZE));
   let outIdx = 0;
-  for (let r = 0; r < numRecords; r++) {
-    const recordGlobalIdx = startRecord + r;
-    const recBase = r * NCS_RECORD_SIZE;
-    const recStartSample = recordGlobalIdx * SAMPLES_PER_RECORD;
-    const recEndSample = recStartSample + SAMPLES_PER_RECORD;
 
-    const takeStart = Math.max(startSample, recStartSample);
-    const takeEnd = Math.min(endSample, recEndSample);
+  for (let recOff = 0; recOff < numRecords; recOff += MAX_CHUNK_RECORDS) {
+    const chunkRecs = Math.min(MAX_CHUNK_RECORDS, numRecords - recOff);
+    const chunkStartRec = startRecord + recOff;
+    const byteStart = NCS_HEADER_SIZE + chunkStartRec * NCS_RECORD_SIZE;
+    const byteLen = chunkRecs * NCS_RECORD_SIZE;
 
-    if (takeStart < takeEnd) {
-      const offsetInRecord = takeStart - recStartSample;
-      const count = takeEnd - takeStart;
-      const sampleByteBase = recBase + 20 + offsetInRecord * 2;
-      for (let s = 0; s < count; s++) {
-        const rawInt16 = dv.getInt16(sampleByteBase + s * 2, true);
-        result[outIdx++] = rawInt16 * scale;
+    let buffer: ArrayBuffer;
+    try {
+      buffer = await seg.file.slice(byteStart, byteStart + byteLen).arrayBuffer();
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      if (err?.name === 'NotFoundError' || /NotFoundError|could not be found/i.test(msg)) {
+        throw new Error(
+          `NotFoundError reading "${seg.fileName}": the browser lost access to this local file.`
+        );
+      }
+      throw err;
+    }
+    const dv = new DataView(buffer);
+
+    for (let r = 0; r < chunkRecs; r++) {
+      const recordGlobalIdx = chunkStartRec + r;
+      const recBase = r * NCS_RECORD_SIZE;
+      const recStartSample = recordGlobalIdx * SAMPLES_PER_RECORD;
+      const recEndSample = recStartSample + SAMPLES_PER_RECORD;
+
+      const takeStart = Math.max(startSample, recStartSample);
+      const takeEnd = Math.min(endSample, recEndSample);
+
+      if (takeStart < takeEnd) {
+        const offsetInRecord = takeStart - recStartSample;
+        const count = takeEnd - takeStart;
+        const sampleByteBase = recBase + 20 + offsetInRecord * 2;
+        for (let s = 0; s < count; s++) {
+          const rawInt16 = dv.getInt16(sampleByteBase + s * 2, true);
+          result[outIdx++] = rawInt16 * scale;
+        }
       }
     }
   }

@@ -6,6 +6,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initSync } from '../../wasm/pkg/edf_core.js';
 import * as wasmExports from '../../wasm/pkg/edf_core.js';
 import { UniversalEngine } from './UniversalEngine.js';
+import { exportPersystLay } from './readers/PersystLayReader.js';
 import type { WasmModule } from './types.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -231,19 +232,50 @@ Event1=0.5, 0.1, Spike
     const f1 = makeNcs('35.1 CA3D.ncs', '35.1 CA3D', t0);
     const f2 = makeNcs('35.1 CA3D_0001.ncs', '35.1 CA3D', t0 + 1_024_000n);
     const lay = new File(
-      ['[FileInfo]\nFileType=Neuralynx\n[Comments]\n0.5,0.0,0,65536,Seizure onset\n'],
+      [
+        '[FileInfo]\r\nFile=35.1 CA3D.ncs\r\nFileType=Neuralynx\r\nMainsFrequency=50\r\n\r\n[Comments]\r\n0.5,0.0,0,65536,Seizure onset\r\n',
+      ],
       '35.1 CA3D.lay'
     );
 
-    const engine = new UniversalEngine([f2, lay, f1], wasm);
+    // Put .lay FIRST alphabetically (as browser folder selection does)
+    const engine = new UniversalEngine([lay, f1, f2], wasm);
     const header = await engine.open();
     expect(header.signals.length).toBe(1);
     expect(header.signals[0].label).toBe('35.1 CA3D');
     expect(header.duration_seconds).toBeCloseTo(2.048, 2);
+    expect(header.primary_data_file).toBe('35.1 CA3D.ncs');
+    expect(header.original_lay_text).toContain('File=35.1 CA3D.ncs');
 
     const scanRes = await engine.scan();
     expect(scanRes.annotations.length).toBe(1);
     expect(scanRes.annotations[0].text).toBe('Seizure onset');
+
+    // Re-exporting .lay MUST preserve File=35.1 CA3D.ncs and FileType=Neuralynx (never File=...lay!)
+    const exportedLay = exportPersystLay(
+      [
+        { onset: 0.5, duration: 0, label: 'Seizure onset' },
+        { onset: 1.25, duration: 0.2, label: 'Ripple', channel: '35.1 CA3D' },
+      ],
+      {
+        recordingFileName: header.primary_data_file,
+        originalLayText: header.original_lay_text,
+      }
+    );
+    expect(exportedLay).toContain('File=35.1 CA3D.ncs\r\n');
+    expect(exportedLay).toContain('FileType=Neuralynx\r\n');
+    expect(exportedLay).not.toContain('File=35.1 CA3D.lay');
+    expect(exportedLay).toContain('1.250000,0.200000,0,65536,Ripple (35.1 CA3D)\r\n');
+
+    // Exporting EDF+ clip from stitched NCS must succeed cleanly
+    const edfClip = await engine.exportEdf({
+      t0: 0.2,
+      t1: 1.8,
+      channels: [{ label: '35.1 CA3D', a: 0 }],
+      annotations: scanRes.annotations,
+      includeAnnotations: true,
+    });
+    expect(edfClip.byteLength).toBeGreaterThan(512);
     engine.dispose();
   });
 });

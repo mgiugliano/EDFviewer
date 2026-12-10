@@ -27,6 +27,7 @@ import {
   parsePersystAnnotations,
   parsePersystLay,
   readPersystChannelSlice,
+  readPersystMultiChannelSlice,
   type PersystParsedInfo,
 } from './readers/PersystLayReader.js';
 import {
@@ -89,7 +90,12 @@ export class UniversalEngine {
       // Parse optional companion Persyst .lay comment files dropped alongside .ncs files
       const companionLays = this.files.filter((f) => f.name.toLowerCase().endsWith('.lay'));
       this.ncsAnnotations = [];
+      let originalLayText: string | undefined;
       for (const lay of companionLays) {
+        if (originalLayText === undefined) {
+          const layBuf = await lay.slice(0, lay.size).arrayBuffer();
+          originalLayText = new TextDecoder('utf-8').decode(layBuf);
+        }
         const annots = await parsePersystAnnotations(lay);
         this.ncsAnnotations.push(...annots);
       }
@@ -106,6 +112,10 @@ export class UniversalEngine {
             ? `${this.ncsChannels[0].label} + ${chCount - 1} channels (${totalSegs} files stitched)`
             : `${this.ncsChannels[0].label} + ${chCount - 1} channels`;
       this.header = buildNcsHeaderInfo(this.ncsChannels, displayName);
+      this.header.primary_data_file = ncsFiles[0].name;
+      if (originalLayText) {
+        this.header.original_lay_text = originalLayText;
+      }
       if (this.ncsAnnotations.length > 0) {
         this.header.is_edfplus = true;
       }
@@ -128,6 +138,7 @@ export class UniversalEngine {
       this.format = 'adicht';
       this.adichtInfo = await parseAdicht(first, first.name);
       this.header = this.adichtInfo.header;
+      this.header.primary_data_file = first.name;
       return this.header;
     }
 
@@ -135,6 +146,7 @@ export class UniversalEngine {
     this.format = 'edf';
     this.edfEngine = new EdfEngine(first, this.wasm);
     this.header = await this.edfEngine.open();
+    this.header.primary_data_file = first.name;
     return this.header;
   }
 
@@ -245,27 +257,94 @@ export class UniversalEngine {
     }
 
     const channelPayloads: EdfExportChannelData[] = [];
-    for (const ch of req.channels) {
-      const sigA = this.header.signals[ch.a];
-      if (!sigA) continue;
-      const fs = sigA.sample_rate;
-      const chReq: ChannelReq = { a: ch.a, b: ch.b, filter: ch.filter };
+    const validChannels = req.channels.filter((ch) => Boolean(this.header!.signals[ch.a]));
 
-      let samples: Float32Array;
+    try {
       if (this.format === 'edf' && this.edfEngine) {
-        samples = await this.edfEngine.getRawSamples(chReq, t0, t1);
+        // Single-pass chunked read (<= 8 MB chunks) for all channels at once
+        const chReqs: ChannelReq[] = validChannels.map((ch) => ({
+          a: ch.a,
+          b: ch.b,
+          filter: ch.filter,
+        }));
+        const allSamples = await this.edfEngine.getMultiChannelRawSamples(chReqs, t0, t1);
+        for (let i = 0; i < validChannels.length; i++) {
+          const ch = validChannels[i];
+          const sigA = this.header.signals[ch.a]!;
+          channelPayloads.push({
+            label: ch.label || sigA.label,
+            transducer: sigA.transducer,
+            unit: ch.unit || sigA.phys_dim || 'uV',
+            prefilter: sigA.prefilter,
+            sampleRate: sigA.sample_rate,
+            samples: allSamples[i] ?? new Float32Array(0),
+          });
+        }
+      } else if (this.format === 'persyst' && this.persystDatFile && this.persystInfo) {
+        // Single-pass chunked read (<= 8 MB chunks) of the interleaved .dat file
+        const neededIndices: number[] = [];
+        for (const ch of validChannels) {
+          neededIndices.push(ch.a);
+          if (ch.b !== undefined) neededIndices.push(ch.b);
+        }
+        const rawMap = await readPersystMultiChannelSlice(
+          this.persystDatFile,
+          this.persystInfo,
+          neededIndices,
+          t0,
+          t1
+        );
+        for (const ch of validChannels) {
+          const sigA = this.header.signals[ch.a]!;
+          const fs = sigA.sample_rate;
+          let samples = rawMap.get(ch.a) ?? new Float32Array(0);
+          if (ch.b !== undefined) {
+            const rawB = rawMap.get(ch.b) ?? new Float32Array(0);
+            const minLen = Math.min(samples.length, rawB.length);
+            const diff = new Float32Array(minLen);
+            for (let i = 0; i < minLen; i++) diff[i] = samples[i] - rawB[i];
+            samples = diff;
+          }
+          if (ch.filter && this.wasm.filter_signal && samples.length > 0) {
+            samples = this.wasm.filter_signal(samples, fs, JSON.stringify(ch.filter));
+          }
+          channelPayloads.push({
+            label: ch.label || sigA.label,
+            transducer: sigA.transducer,
+            unit: ch.unit || sigA.phys_dim || 'uV',
+            prefilter: sigA.prefilter,
+            sampleRate: fs,
+            samples,
+          });
+        }
       } else {
-        samples = await this.decodeRawChannelSamples(chReq, fs, t0, t1);
+        for (const ch of validChannels) {
+          const sigA = this.header.signals[ch.a]!;
+          const fs = sigA.sample_rate;
+          const chReq: ChannelReq = { a: ch.a, b: ch.b, filter: ch.filter };
+          const samples = await this.decodeRawChannelSamples(chReq, fs, t0, t1);
+          channelPayloads.push({
+            label: ch.label || sigA.label,
+            transducer: sigA.transducer,
+            unit: ch.unit || sigA.phys_dim || 'uV',
+            prefilter: sigA.prefilter,
+            sampleRate: fs,
+            samples,
+          });
+        }
       }
-
-      channelPayloads.push({
-        label: ch.label || sigA.label,
-        transducer: sigA.transducer,
-        unit: ch.unit || sigA.phys_dim || 'uV',
-        prefilter: sigA.prefilter,
-        sampleRate: fs,
-        samples,
-      });
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      if (err?.name === 'NotFoundError' || /NotFoundError|could not be found/i.test(msg)) {
+        const target = this.header.primary_data_file || this.files[0]?.name || 'recording';
+        throw new Error(
+          `Could not read "${target}" from disk (browser NotFoundError). ` +
+            `This happens when a file is modified/opened by another program (e.g. Persyst), ` +
+            `moved or synced by OneDrive/Dropbox/Google Drive, or disconnected after loading. ` +
+            `Please make sure the files are stored locally on disk, re-open them with "Open File", and retry.`
+        );
+      }
+      throw err;
     }
 
     // Shift annotations falling inside [t0, t1] to clip-relative time [0, t1 - t0]

@@ -11,6 +11,8 @@
   interface Props {
     isOpen: boolean;
     fileName: string;
+    primaryDataFile?: string;
+    originalLayText?: string;
     annotations: ViewerAnnotation[];
     annotationSets?: AnnotationSet[];
     channelLabels?: string[];
@@ -34,6 +36,8 @@
   let {
     isOpen,
     fileName,
+    primaryDataFile,
+    originalLayText,
     annotations,
     annotationSets = [],
     channelLabels = [],
@@ -136,11 +140,15 @@
       alert('No annotations to export.');
       return;
     }
-    const layStr = exportPersystLay(annotations, fileName);
+    const targetFile = primaryDataFile || fileName;
+    const layStr = exportPersystLay(annotations, {
+      recordingFileName: targetFile,
+      originalLayText,
+    });
     const blob = new Blob([layStr], { type: 'text/plain;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const cleanName = (fileName || 'recording').replace(/\s*\(\+\d+\s+files?\)\s*$/i, '').trim();
+    const cleanName = (targetFile || 'recording').replace(/\s*\(\+\d+\s+files?\)\s*$/i, '').trim();
     const baseName = cleanName.replace(/\.[^/.]+$/, '') || 'recording';
     a.href = url;
     a.download = `${baseName}.lay`;

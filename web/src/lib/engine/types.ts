@@ -48,6 +48,10 @@ export interface EdfHeaderInfo {
   annotation_signals: number[];
   duration_seconds: number;
   warnings: string[];
+  /** Original raw .lay text if a Persyst .lay file was loaded (preserved on .lay export) */
+  original_lay_text?: string;
+  /** Exact primary waveform data filename (e.g. "35.1 CA3D.ncs" or "rec.dat") */
+  primary_data_file?: string;
 }
 
 /**

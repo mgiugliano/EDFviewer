@@ -386,6 +386,146 @@ export class EdfEngine {
   }
 
   /**
+   * Decodes exact calibrated samples for MULTIPLE channels over [t0, t1] in a SINGLE
+   * chunked disk pass (<= 8 MB per File.slice), avoiding redundant Nx disk reads and
+   * LRU cache thrashing when exporting 28+ channels over multi-minute clips.
+   */
+  async getMultiChannelRawSamples(
+    channels: ChannelReq[],
+    t0: number,
+    t1: number
+  ): Promise<Float32Array[]> {
+    if (!this.header || !this.reader) {
+      throw new Error('EdfEngine is not open.');
+    }
+    if (channels.length === 0) return [];
+
+    const hdr = this.header;
+    const reader = this.reader;
+    const recDur = hdr.record_duration;
+    const recBytes = hdr.record_bytes;
+    const headerBytesLen = hdr.header_bytes;
+
+    // Compute maximum filter padding across requested channels
+    let maxPadSec = 0;
+    for (const ch of channels) {
+      const sigA = hdr.signals[ch.a];
+      if (!sigA) continue;
+      if (ch.filter && this.wasm.filter_suggested_pad) {
+        const rawPad = this.wasm.filter_suggested_pad(sigA.sample_rate, JSON.stringify(ch.filter));
+        maxPadSec = Math.max(maxPadSec, Math.min(rawPad / sigA.sample_rate, 10));
+      }
+    }
+
+    const reqT0 = Math.max(0, t0 - maxPadSec);
+    const reqT1 = Math.min(hdr.duration_seconds, t1 + maxPadSec);
+
+    const firstRec = Math.max(0, Math.floor(reqT0 / recDur));
+    const lastRec = Math.min(hdr.num_records - 1, Math.max(firstRec, Math.ceil(reqT1 / recDur) - 1));
+    const totalRecs = lastRec - firstRec + 1;
+
+    // Identify every unique raw signal index needed (including bipolar references)
+    const neededSignals = new Set<number>();
+    for (const ch of channels) {
+      if (hdr.signals[ch.a]) neededSignals.add(ch.a);
+      if (ch.b !== undefined && hdr.signals[ch.b]) neededSignals.add(ch.b);
+    }
+
+    // Pre-allocate raw decoded buffers for each unique signal across [firstRec, lastRec]
+    const rawBySignal = new Map<number, Float32Array>();
+    for (const sigIdx of neededSignals) {
+      const sig = hdr.signals[sigIdx];
+      rawBySignal.set(sigIdx, new Float32Array(totalRecs * sig.samples_per_record));
+    }
+
+    // Stream EDF records from disk in <= 8 MB chunks in ONE pass
+    const MAX_CHUNK_BYTES = 8 * 1024 * 1024;
+    const recsPerChunk = Math.max(1, Math.floor(MAX_CHUNK_BYTES / Math.max(1, recBytes)));
+
+    for (let recOffset = 0; recOffset < totalRecs; recOffset += recsPerChunk) {
+      const chunkRecs = Math.min(recsPerChunk, totalRecs - recOffset);
+      const startByte = headerBytesLen + (firstRec + recOffset) * recBytes;
+      const endByte = startByte + chunkRecs * recBytes;
+      const chunkBuf = await this.source.slice(startByte, endByte).arrayBuffer();
+      const chunkBytes = new Uint8Array(chunkBuf);
+
+      for (const sigIdx of neededSignals) {
+        const sig = hdr.signals[sigIdx];
+        const decoded = reader.decode(chunkBytes, chunkRecs, sigIdx);
+        rawBySignal.get(sigIdx)!.set(decoded, recOffset * sig.samples_per_record);
+      }
+    }
+
+    // Assemble each requested channel (apply bipolar derivation, optional filter, exact [t0, t1] slice)
+    const results: Float32Array[] = [];
+    for (const ch of channels) {
+      const sigA = hdr.signals[ch.a];
+      if (!sigA) {
+        results.push(new Float32Array(0));
+        continue;
+      }
+
+      const fs = sigA.sample_rate;
+      const spr = sigA.samples_per_record;
+      const s0 = Math.round(t0 * fs);
+      const s1 = Math.round(t1 * fs);
+      const numSamples = Math.max(0, s1 - s0);
+      const out = new Float32Array(numSamples).fill(0);
+
+      const totalFileSamples = hdr.num_records * spr;
+      const validS0 = Math.max(0, s0);
+      const validS1 = Math.min(totalFileSamples, s1);
+
+      if (numSamples === 0 || validS0 >= validS1) {
+        results.push(out);
+        continue;
+      }
+
+      const recStartSample = firstRec * spr;
+      let sigData = rawBySignal.get(ch.a)!;
+
+      if (ch.b !== undefined && rawBySignal.has(ch.b)) {
+        const rawB = rawBySignal.get(ch.b)!;
+        const minLen = Math.min(sigData.length, rawB.length);
+        const diff = new Float32Array(minLen);
+        for (let i = 0; i < minLen; i++) {
+          diff[i] = sigData[i] - rawB[i];
+        }
+        sigData = diff;
+      }
+
+      if (ch.filter && this.wasm.filter_signal) {
+        let padSamples = 0;
+        if (this.wasm.filter_suggested_pad) {
+          padSamples = Math.min(
+            this.wasm.filter_suggested_pad(fs, JSON.stringify(ch.filter)),
+            Math.round(10 * fs)
+          );
+        }
+        const reqS0 = Math.max(recStartSample, validS0 - padSamples);
+        const reqS1 = Math.min(recStartSample + sigData.length, validS1 + padSamples);
+        const toFilter = sigData.subarray(reqS0 - recStartSample, reqS1 - recStartSample);
+        const filtered = this.wasm.filter_signal(toFilter, fs, JSON.stringify(ch.filter));
+        const offsetValid = validS0 - reqS0;
+        const validLen = Math.min(validS1 - validS0, filtered.length - offsetValid);
+        if (validLen > 0) {
+          out.set(filtered.subarray(offsetValid, offsetValid + validLen), validS0 - s0);
+        }
+      } else {
+        const offsetValid = validS0 - recStartSample;
+        const validLen = Math.min(validS1 - validS0, sigData.length - offsetValid);
+        if (validLen > 0) {
+          out.set(sigData.subarray(offsetValid, offsetValid + validLen), validS0 - s0);
+        }
+      }
+
+      results.push(out);
+    }
+
+    return results;
+  }
+
+  /**
    * Renders raw samples for a channel over [t0, t1].
    * Handles edge clipping (padding with NaN) and filter padding.
    */

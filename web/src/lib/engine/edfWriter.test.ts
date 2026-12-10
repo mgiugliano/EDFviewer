@@ -118,4 +118,124 @@ describe('EDF+C Binary Writer & Round-Trip Export', () => {
       uEngine.dispose();
     }
   );
+
+  it('exports a 28-channel clip from Persyst .lay/.dat in a single chunked pass and round-trips cleanly', async () => {
+    const numCh = 28;
+    const fsHz = 250;
+    const durSec = 4;
+    const totalFrames = fsHz * durSec;
+
+    // Build Persyst .lay + interleaved int16 .dat (scale = 0.5 uV/count)
+    const chLines = Array.from({ length: numCh }, (_, i) => `Channel${i + 1}=CH${i + 1}`).join('\r\n');
+    const calLines = Array.from({ length: numCh }, (_, i) => `Calibration${i + 1}=0.5`).join('\r\n');
+    const layText = [
+      '[FileInfo]',
+      'File=nl_28ch.dat',
+      'FileType=Persyst',
+      `SamplingRate=${fsHz}`,
+      `NumberOfChannels=${numCh}`,
+      'WaveformFormat=0',
+      '',
+      '[ChannelMap]',
+      chLines,
+      '',
+      '[Calibration]',
+      calLines,
+      '',
+      '[Comments]',
+      '2.250000,0.500000,0,65536,Burst event',
+    ].join('\r\n');
+
+    const datBuf = new ArrayBuffer(totalFrames * numCh * 2);
+    const dv = new DataView(datBuf);
+    for (let f = 0; f < totalFrames; f++) {
+      for (let c = 0; c < numCh; c++) {
+        // Distinct DC + sine per channel so we verify zero channel mix-up
+        const valCounts = Math.round((c + 1) * 20 + 100 * Math.sin((2 * Math.PI * 5 * f) / fsHz));
+        dv.setInt16((f * numCh + c) * 2, valCounts, true);
+      }
+    }
+
+    const layFile = new File([layText], 'nl_28ch.lay');
+    const datFile = new File([datBuf], 'nl_28ch.dat');
+
+    const uEngine = new UniversalEngine([layFile, datFile], wasm);
+    const hdr = await uEngine.open();
+    expect(hdr.signals.length).toBe(28);
+    expect(hdr.primary_data_file).toBe('nl_28ch.dat');
+    expect(hdr.original_lay_text).toContain('[ChannelMap]');
+
+    // Export [1.0s, 3.0s] across all 28 channels
+    const exported = await uEngine.exportEdf({
+      t0: 1.0,
+      t1: 3.0,
+      channels: hdr.signals.map((s, idx) => ({ label: s.label, a: idx })),
+      annotations: uEngine.getAnnotations(),
+      includeAnnotations: true,
+    });
+
+    // Verify round-trip via Rust WASM EdfEngine
+    const edfFile = new File([exported.slice().buffer], 'nl_28ch_clip.edf');
+    const verifyEngine = new EdfEngine(edfFile, wasm);
+    const vHdr = await verifyEngine.open();
+    expect(vHdr.data_signals.length).toBe(28);
+    expect(vHdr.duration_seconds).toBe(2);
+
+    // Check channel 0 and channel 27 amplitudes via single-pass getMultiChannelRawSamples
+    const multi = await verifyEngine.getMultiChannelRawSamples([{ a: 0 }, { a: 27 }], 0, 2);
+    expect(multi[0].length).toBe(500);
+    // At f=0 (t=1.0s): sin(2*pi*5*1) = 0 -> val = (c+1)*20 counts * 0.5 uV = (c+1)*10 uV
+    expect(multi[0][0]).toBeCloseTo(10, 1);
+    expect(multi[1][0]).toBeCloseTo(280, 1);
+
+    // Annotation at 2.25s shifted by -1.0s -> 1.25s
+    const scanRes = await verifyEngine.scan();
+    expect(scanRes.annotations.length).toBe(1);
+    expect(scanRes.annotations[0].onset).toBeCloseTo(1.25, 2);
+    expect(scanRes.annotations[0].text).toBe('Burst event');
+
+    uEngine.dispose();
+  });
+
+  it('surfaces a clear actionable error when browser throws NotFoundError during EDF+ export', async () => {
+    const layText = [
+      '[FileInfo]',
+      'File=vanished.dat',
+      'FileType=Persyst',
+      'SamplingRate=250',
+      'Calibration=1',
+      'WaveformCount=1',
+      'DataType=0',
+      '[ChannelMap]',
+      'CH1=1',
+    ].join('\r\n');
+    const layFile = new File([layText], 'vanished.lay');
+    // Mock a .dat file whose .slice().arrayBuffer() throws Chromium's exact NotFoundError
+    const vanishedDat = {
+      name: 'vanished.dat',
+      size: 250 * 4 * 2,
+      slice: () => ({
+        arrayBuffer: async () => {
+          throw new DOMException(
+            'A requested file or directory could not be found at the time an operation was processed.',
+            'NotFoundError'
+          );
+        },
+      }),
+    } as unknown as File;
+
+    const uEngine = new UniversalEngine([layFile, vanishedDat], wasm);
+    await uEngine.open();
+
+    await expect(
+      uEngine.exportEdf({
+        t0: 0,
+        t1: 2,
+        channels: [{ label: 'CH1', a: 0 }],
+        annotations: [],
+      })
+    ).rejects.toThrow(/Could not read "vanished\.dat".*Open File/i);
+
+    uEngine.dispose();
+  });
 });
