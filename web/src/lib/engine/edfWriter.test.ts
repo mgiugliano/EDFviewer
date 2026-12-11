@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 
 import { initSync } from '../../wasm/pkg/edf_core.js';
 import * as wasmExports from '../../wasm/pkg/edf_core.js';
-import { encodeEdfPlus } from './edfWriter.js';
+import { encodeEdfPlus, formatEdfPlusPatient } from './edfWriter.js';
 import { EdfEngine } from './EdfEngine.js';
 import { UniversalEngine } from './UniversalEngine.js';
 import type { WasmModule } from './types.js';
@@ -237,5 +237,38 @@ describe('EDF+C Binary Writer & Round-Trip Export', () => {
     ).rejects.toThrow(/Could not read "vanished\.dat".*Open File/i);
 
     uEngine.dispose();
+  });
+
+  it('produces strict EDF+C compliant 4-subfield patient & 5-subfield recording headers for Persyst/LabChart/EDFbrowser', () => {
+    expect(formatEdfPlusPatient('LabChart Recording')).toBe('X X X LabChart_Recording');
+    expect(formatEdfPlusPatient('Persyst / Neuralynx Recording')).toBe('X X X Persyst_Neuralynx_Recording');
+    expect(formatEdfPlusPatient('Rat35')).toBe('X X X Rat35');
+    expect(formatEdfPlusPatient('')).toBe('X X X X');
+    expect(formatEdfPlusPatient('P001 F 14-MAY-1990 Doe_Jane')).toBe('P001 F 14-MAY-1990 Doe_Jane');
+
+    const edfBytes = encodeEdfPlus(
+      [{ label: 'CA3D-R', unit: 'µV', sampleRate: 250, samples: new Float32Array(500) }],
+      {
+        patient: 'Persyst / Neuralynx Recording',
+        startDate: new Date('2026-12-09T12:00:00Z'),
+        annotations: [{ onset: 0.5, duration: null, text: 'Seizure start' }],
+        includeAnnotations: true,
+      }
+    );
+
+    const ascii = new TextDecoder('ascii');
+    const patientField = ascii.decode(edfBytes.subarray(8, 88)).trim();
+    const recordingField = ascii.decode(edfBytes.subarray(88, 168)).trim();
+    const reservedField = ascii.decode(edfBytes.subarray(192, 236)).trim();
+
+    expect(patientField).toBe('X X X Persyst_Neuralynx_Recording');
+    expect(patientField).toMatch(
+      /^[^\s]+ [MFX] (?:X|\d{2}-[A-Z]{3}-\d{4}) [^\s]+$/
+    );
+    expect(recordingField).toMatch(/^Startdate \d{2}-[A-Z]{3}-\d{4} [^\s]+ [^\s]+ [^\s]+$/);
+    expect(reservedField).toBe('EDF+C');
+    // Trailing NUL sentinel at end of file (last 2 bytes of final TAL record must be 0x00, 0x00)
+    expect(edfBytes[edfBytes.length - 1]).toBe(0);
+    expect(edfBytes[edfBytes.length - 2]).toBe(0);
   });
 });

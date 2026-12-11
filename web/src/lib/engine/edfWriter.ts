@@ -67,6 +67,33 @@ function formatEdfPlusStartDate(d: Date): string {
   return `${day}-${months[d.getUTCMonth()]}-${d.getUTCFullYear()}`;
 }
 
+const STRICT_EDFPLUS_PATIENT_RE =
+  /^[^\s]+ [MFX] (?:X|\d{2}-(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)-\d{4}) [^\s]+(?:\s+.*)?$/;
+
+/**
+ * Formats an EDF+ §2.1.3.3 compliant 80-byte local patient identification field:
+ * `<hospital_code|X> <M|F|X> <dd-MMM-yyyy|X> <name_no_spaces|X>`.
+ *
+ * Strict EDF+ parsers (Persyst, LabChart, EDFbrowser) reject EDF+ mode and ignore
+ * the `EDF Annotations` TAL channel if this field does not follow the 4-subfield syntax.
+ */
+export function formatEdfPlusPatient(raw?: string): string {
+  const clean = (raw || '')
+    .replace(/[µμ]/g, 'u')
+    .replace(/[^\x20-\x7e]/g, ' ')
+    .trim();
+  if (!clean) return 'X X X X';
+  if (STRICT_EDFPLUS_PATIENT_RE.test(clean)) {
+    return clean;
+  }
+  const safeName = clean
+    .replace(/\s+/g, '_')
+    .replace(/[^A-Za-z0-9._-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '');
+  return `X X X ${safeName || 'X'}`;
+}
+
 /**
  * Encodes a single EDF+ TAL record (time-keeping TAL + any annotations in this 1 s record).
  */
@@ -142,8 +169,9 @@ export function encodeEdfPlus(
       if (buf.byteLength > maxTalBytes) maxTalBytes = buf.byteLength;
       return buf;
     });
-    // Each sample in EDF is 2 bytes (int16); enforce minimum 60 samples (120 bytes) per EDF+ convention
-    annotSamplesPerRecord = Math.max(60, Math.ceil(maxTalBytes / 2));
+    // Each sample in EDF is 2 bytes (int16); enforce minimum 60 samples (120 bytes)
+    // and +2 trailing NUL sentinel bytes for strict C-based EDF+ TAL parsers
+    annotSamplesPerRecord = Math.max(60, Math.ceil((maxTalBytes + 2) / 2));
   }
 
   // Compute per-channel physical min/max for optimal 16-bit dynamic range
@@ -199,7 +227,7 @@ export function encodeEdfPlus(
 
   // 1. Write 256-byte Main EDF+ Header
   const dt = options.startDate && !isNaN(options.startDate.getTime()) ? options.startDate : new Date();
-  const patientField = options.patient ? padAscii(options.patient, 80) : padAscii('X X X X', 80);
+  const patientField = padAscii(formatEdfPlusPatient(options.patient), 80);
   const recordingField = padAscii(
     options.recording || `Startdate ${formatEdfPlusStartDate(dt)} X X EDFViewer`,
     80
